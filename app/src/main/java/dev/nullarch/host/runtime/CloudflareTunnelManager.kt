@@ -24,6 +24,7 @@ object CloudflareTunnelManager {
     @Suppress("DEPRECATION")
     private fun preferences(context: Context) =
         EncryptedSharedPreferences.create(
+            context,
             PREFS,
             MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,

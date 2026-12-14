@@ -200,7 +200,6 @@ private fun HostApp(
     var selectedLogText by remember { mutableStateOf("") }
     var tunnelToken by remember { mutableStateOf("") }
     var tunnelMessage by remember { mutableStateOf("") }
-    var hasSavedTunnelToken by remember { mutableStateOf(tunnelTokenSaved) }
     val projects by projectsFlow.collectAsState(initial = emptyList())
     val context = LocalContext.current
     var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
@@ -384,7 +383,7 @@ private fun HostApp(
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Внешний доступ · Cloudflare Tunnel", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (hasSavedTunnelToken) "Tunnel Token сохранён в зашифрованном хранилище Android."
+                            if (tunnelTokenSaved) "Tunnel Token сохранён в зашифрованном хранилище Android."
                             else "Вставьте Tunnel Token из Cloudflare Zero Trust → Networks → Tunnels.",
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -398,12 +397,12 @@ private fun HostApp(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; hasSavedTunnelToken = true; tunnelMessage = "Токен сохранён защищённо." }
+                                    runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; tunnelMessage = "Токен сохранён защищённо." }
                                         .onFailure { tunnelMessage = it.message ?: "Ошибка сохранения токена." }
                                 },
                                 enabled = tunnelToken.isNotBlank()
                             ) { Text("Сохранить токен") }
-                            Button(onClick = onStartTunnel, enabled = hasSavedTunnelToken) { Text("Запустить") }
+                            Button(onClick = onStartTunnel, enabled = tunnelTokenSaved) { Text("Запустить") }
                             OutlinedButton(onClick = onStopTunnel) { Text("Остановить") }
                         }
                         if (tunnelMessage.isNotBlank()) Text(tunnelMessage, style = MaterialTheme.typography.bodySmall)
