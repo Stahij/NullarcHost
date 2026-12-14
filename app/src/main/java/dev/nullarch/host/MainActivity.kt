@@ -178,7 +178,7 @@ private fun HostApp(
     var selectedLogs by remember { mutableStateOf<ProjectEntity?>(null) }
     var selectedLogText by remember { mutableStateOf("") }
     val projects by projectsFlow.collectAsState(initial = emptyList())
-    var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
+    var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }\n    var lanAddress by remember { mutableStateOf(LocalNetworkAddress.ipv4(context)) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
