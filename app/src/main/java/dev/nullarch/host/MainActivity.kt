@@ -27,6 +27,7 @@ import dev.nullarch.host.data.ProjectEntity
 import dev.nullarch.host.deploy.DeploymentConfig
 import dev.nullarch.host.deploy.GitHubRepoClient
 import dev.nullarch.host.deploy.ProjectAnalyzer
+import dev.nullarch.host.runtime.CloudflareTunnelManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -71,7 +72,11 @@ class MainActivity : ComponentActivity() {
                     onDelete = { id -> lifecycleScope.launch { database.projectDao().delete(id) } },
                     onBatterySettings = ::openBatterySettings,
                     onOpenProject = ::openProjectPort,
-                    onShareConfig = ::shareConfig
+                    onShareConfig = ::shareConfig,
+                    onSaveTunnelToken = { token -> CloudflareTunnelManager.saveToken(this, token) },
+                    onStartTunnel = ::startTunnel,
+                    onStopTunnel = ::stopTunnel,
+                    tunnelTokenSaved = CloudflareTunnelManager.hasToken(this)
                 )
             }
         }
@@ -126,6 +131,18 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(stop) else startService(stop)
     }
 
+    private fun startTunnel() {
+        val intent = Intent(this, HostingForegroundService::class.java)
+            .setAction(HostingForegroundService.ACTION_START_TUNNEL)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun stopTunnel() {
+        val intent = Intent(this, HostingForegroundService::class.java)
+            .setAction(HostingForegroundService.ACTION_STOP_TUNNEL)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+    }
+
     private fun openProjectPort(project: ProjectEntity) {
         val host = LocalNetworkAddress.ipv4(this) ?: "127.0.0.1"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://$host:${project.port}"))
@@ -166,7 +183,11 @@ private fun HostApp(
     onDelete: (Long) -> Unit,
     onBatterySettings: () -> Unit,
     onOpenProject: (ProjectEntity) -> Unit,
-    onShareConfig: (DeploymentConfig) -> Unit
+    onShareConfig: (DeploymentConfig) -> Unit,
+    onSaveTunnelToken: (String) -> Unit,
+    onStartTunnel: () -> Unit,
+    onStopTunnel: () -> Unit,
+    tunnelTokenSaved: Boolean
 ) {
     var tab by remember { mutableStateOf("servers") }
     var category by remember { mutableStateOf(projectCategories.first()) }
@@ -177,6 +198,8 @@ private fun HostApp(
     var inspectionError by remember { mutableStateOf<String?>(null) }
     var selectedLogs by remember { mutableStateOf<ProjectEntity?>(null) }
     var selectedLogText by remember { mutableStateOf("") }
+    var tunnelToken by remember { mutableStateOf("") }
+    var tunnelMessage by remember { mutableStateOf("") }
     val projects by projectsFlow.collectAsState(initial = emptyList())
     val context = LocalContext.current
     var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
@@ -354,6 +377,39 @@ private fun HostApp(
                         Text("Локальная сеть", style = MaterialTheme.typography.titleMedium)
                         Text(if (lanAddress != null) "IP устройства: $lanAddress" else "Wi-Fi/LAN IPv4 не обнаружен")
                         Text("Проекты должны слушать 0.0.0.0, а не только localhost.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Внешний доступ · Cloudflare Tunnel", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (tunnelTokenSaved) "Tunnel Token сохранён в зашифрованном хранилище Android."
+                            else "Вставьте Tunnel Token из Cloudflare Zero Trust → Networks → Tunnels.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = tunnelToken,
+                            onValueChange = { tunnelToken = it },
+                            label = { Text("Cloudflare Tunnel Token") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; tunnelMessage = "Токен сохранён защищённо." }
+                                        .onFailure { tunnelMessage = it.message ?: "Ошибка сохранения токена." }
+                                },
+                                enabled = tunnelToken.isNotBlank()
+                            ) { Text("Сохранить токен") }
+                            Button(onClick = onStartTunnel, enabled = tunnelTokenSaved) { Text("Запустить") }
+                            OutlinedButton(onClick = onStopTunnel) { Text("Остановить") }
+                        }
+                        if (tunnelMessage.isNotBlank()) Text(tunnelMessage, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "В панели Cloudflare заранее настройте Public Hostname и Service на http://localhost:ПОРТ проекта. Токен даёт право подключать туннель — не передавайте его другим.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
                 MetricCard("CPU приложения", stats.cpuPercent / 100f, stats.cpuPercent.asPercent())

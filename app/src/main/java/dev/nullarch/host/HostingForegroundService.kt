@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.*
 import dev.nullarch.host.data.HostDatabase
 import dev.nullarch.host.runtime.ContainerRunner
+import dev.nullarch.host.runtime.CloudflareTunnelManager
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.FileOutputStream
@@ -25,6 +26,8 @@ class HostingForegroundService : Service() {
         when (intent?.action) {
             ACTION_STOP -> stopSelf()
             ACTION_START_PROJECT -> launchProject(intent)
+            ACTION_START_TUNNEL -> launchTunnel()
+            ACTION_STOP_TUNNEL -> stopTunnel()
             ACTION_STOP_PROJECT -> stopProject(intent.getLongExtra(EXTRA_ID, -1))
             else -> updateNotification("Сервис NullarcHost активен")
         }
@@ -82,6 +85,40 @@ class HostingForegroundService : Service() {
         }
     }
 
+
+    private fun launchTunnel() {
+        scope.launch {
+            try {
+                val process = CloudflareTunnelManager.start(this@HostingForegroundService)
+                acquireLock()
+                updateNotification("Cloudflare Tunnel подключается")
+                FileOutputStream(File(filesDir, "logs/cloudflare-tunnel.log"), true).bufferedWriter().use { writer ->
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line -> writer.appendLine(line); writer.flush() }
+                    }
+                }
+                val exit = process.waitFor()
+                CloudflareTunnelManager.finish(process)
+                updateNotification("Cloudflare Tunnel завершён · код $exit")
+            } catch (error: Exception) {
+                FileOutputStream(File(filesDir, "logs/cloudflare-tunnel.log"), true).bufferedWriter().use {
+                    it.appendLine("[NullarcHost] ERROR: ${error.message}")
+                }
+                updateNotification("Ошибка Cloudflare Tunnel")
+            } finally {
+                if (ContainerRunner.activeCount() == 0 && !CloudflareTunnelManager.isRunning()) releaseLock()
+            }
+        }
+    }
+
+    private fun stopTunnel() {
+        scope.launch {
+            CloudflareTunnelManager.stop()
+            updateNotification("Cloudflare Tunnel остановлен")
+            if (ContainerRunner.activeCount() == 0) releaseLock()
+        }
+    }
+
     private fun acquireLock() {
         if (lock?.isHeld == true) return
         lock = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -115,6 +152,8 @@ class HostingForegroundService : Service() {
         const val ACTION_STOP = "dev.nullarch.host.action.STOP"
         const val ACTION_START_PROJECT = "dev.nullarch.host.action.START_PROJECT"
         const val ACTION_STOP_PROJECT = "dev.nullarch.host.action.STOP_PROJECT"
+        const val ACTION_START_TUNNEL = "dev.nullarch.host.action.START_TUNNEL"
+        const val ACTION_STOP_TUNNEL = "dev.nullarch.host.action.STOP_TUNNEL"
         const val EXTRA_ACTIVE_COUNT = "active_count"
         const val EXTRA_ID = "project_id"
         const val EXTRA_PATH = "project_path"
