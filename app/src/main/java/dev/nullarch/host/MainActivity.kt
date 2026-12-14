@@ -178,15 +178,17 @@ private fun HostApp(
     var selectedLogs by remember { mutableStateOf<ProjectEntity?>(null) }
     var selectedLogText by remember { mutableStateOf("") }
     val projects by projectsFlow.collectAsState(initial = emptyList())
-    var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }\n    var lanAddress by remember { mutableStateOf(LocalNetworkAddress.ipv4(context)) }
     val context = LocalContext.current
+    var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
+    var lanAddress by remember { mutableStateOf(LocalNetworkAddress.ipv4(context)) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         val monitor = DeviceMonitor(context)
         while (true) {
             stats = monitor.read()
-            delay(1500)
+            lanAddress = LocalNetworkAddress.ipv4(context)
+            delay(3000)
         }
     }
 
@@ -346,7 +348,6 @@ private fun HostApp(
                     }
                 }
             } else {
-                val lanAddress = remember { LocalNetworkAddress.ipv4(context) }
                 Text("Мониторинг устройства", style = MaterialTheme.typography.titleLarge)
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Column(Modifier.padding(12.dp)) {
