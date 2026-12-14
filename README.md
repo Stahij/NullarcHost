@@ -19,3 +19,8 @@ GitHub Actions runs :app:assembleDebug on pushes to main and uploads app-debug.a
 ## Runtime boundaries
 
 Repository inspection currently supports public GitHub repositories and performs archive extraction locally. The JNI bridge is an integration seam: without the native llama.cpp library and a GGUF model, the deterministic offline analyzer is used. Dockerfile detection is informational; Docker execution is not provided by PRoot.
+
+
+## Доступ из локальной сети
+
+NullarcHost передаёт процессам проекта `HOST=0.0.0.0`, `BIND_ADDRESS=0.0.0.0`, `PORT`, `FLASK_RUN_HOST` и `FLASK_RUN_PORT`. На экране серверов отображается IPv4-адрес Android-устройства и URL проекта для других устройств в той же Wi-Fi/LAN сети. Устройство-хост и клиент должны находиться в одной сети; роутер должен разрешать обмен между клиентами. Команда запуска или конфигурация конкретного фреймворка может переопределять эти переменные: если приложение явно привязывается к `127.0.0.1`, его команду запуска нужно изменить на bind `0.0.0.0`. Это не открывает порт в интернете и не создаёт внешний туннель.

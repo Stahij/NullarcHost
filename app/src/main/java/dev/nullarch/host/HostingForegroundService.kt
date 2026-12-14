@@ -40,7 +40,8 @@ class HostingForegroundService : Service() {
                 val runner = ContainerRunner(this@HostingForegroundService)
                 val process = runner.start(id, i.getStringExtra(EXTRA_PATH).orEmpty(),
                     i.getStringExtra(EXTRA_STACK).orEmpty(), i.getStringExtra(EXTRA_BUILD).orEmpty(),
-                    i.getStringExtra(EXTRA_COMMAND).orEmpty(), i.getStringExtra(EXTRA_ENV) ?: "[]")
+                    i.getStringExtra(EXTRA_COMMAND).orEmpty(), i.getStringExtra(EXTRA_ENV) ?: "[]",
+                    i.getIntExtra(EXTRA_PORT, 8080))
                 ContainerRunner.put(id, process)
                 acquireLock()
                 dao.updateStatus(id, "RUNNING")
@@ -121,6 +122,7 @@ class HostingForegroundService : Service() {
         const val EXTRA_BUILD = "build_command"
         const val EXTRA_COMMAND = "start_command"
         const val EXTRA_ENV = "env_json"
+        const val EXTRA_PORT = "project_port"
         private const val CHANNEL = "hosting_status"
         private const val NOTIFICATION = 4101
     }

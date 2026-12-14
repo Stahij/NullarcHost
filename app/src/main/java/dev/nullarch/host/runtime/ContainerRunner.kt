@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 class ContainerRunner(private val context:Context) {
  private val runtime=AlpineRuntimeInstaller(context)
- suspend fun start(id:Long,localPath:String,stack:String,build:String,start:String,envJson:String):Process {
+ suspend fun start(id:Long,localPath:String,stack:String,build:String,start:String,envJson:String,port:Int):Process {
   if(!runtime.installed()) runtime.install()
   runtime.ensurePackages(stack)
   val root=File(context.filesDir,"repositories").canonicalFile
@@ -24,7 +24,13 @@ class ContainerRunner(private val context:Context) {
     val key=item.optString("name")
     if(key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) append("export $key=").append(quote(item.optString("value"))).append("\n")
    }
-   append("cd ").append(quote(guest)).append("\n")
+   append("export HOST=0.0.0.0\\n")
+   append("export HOSTNAME=0.0.0.0\\n")
+   append("export BIND_ADDRESS=0.0.0.0\\n")
+   append("export PORT=").append(port.coerceIn(1,65535)).append("\\n")
+   append("export FLASK_RUN_HOST=0.0.0.0\\n")
+   append("export FLASK_RUN_PORT=").append(port.coerceIn(1,65535)).append("\\n")
+   append("cd ").append(quote(guest)).append("\\n")
    if(build.isNotBlank()) append("echo '[NullarcHost] build'\n").append(build).append("\n")
    append("echo '[NullarcHost] start'\n").append(start).append("\n")
   })

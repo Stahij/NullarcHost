@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(HostingForegroundService.EXTRA_BUILD, project.buildCommand)
             .putExtra(HostingForegroundService.EXTRA_COMMAND, project.startCommand)
             .putExtra(HostingForegroundService.EXTRA_ENV, config?.let { DeploymentConfig.envToJson(it.env) } ?: "[]")
+            .putExtra(HostingForegroundService.EXTRA_PORT, project.port)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(launch) else startService(launch)
     }
 
@@ -126,7 +127,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openProjectPort(project: ProjectEntity) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:${project.port}"))
+        val host = LocalNetworkAddress.ipv4(this) ?: "127.0.0.1"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://$host:${project.port}"))
         runCatching { startActivity(intent) }
     }
 
@@ -344,7 +346,15 @@ private fun HostApp(
                     }
                 }
             } else {
+                val lanAddress = remember { LocalNetworkAddress.ipv4(context) }
                 Text("Мониторинг устройства", style = MaterialTheme.typography.titleLarge)
+                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Локальная сеть", style = MaterialTheme.typography.titleMedium)
+                        Text(if (lanAddress != null) "IP устройства: $lanAddress" else "Wi-Fi/LAN IPv4 не обнаружен")
+                        Text("Проекты должны слушать 0.0.0.0, а не только localhost.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 MetricCard("CPU приложения", stats.cpuPercent / 100f, stats.cpuPercent.asPercent())
                 MetricCard("Использование RAM устройства", stats.ramPercent / 100f, "${stats.usedRamMb} / ${stats.totalRamMb} MB")
                 OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth()) {
@@ -364,6 +374,10 @@ private fun HostApp(
                                 Text(project.repositoryUrl, style = MaterialTheme.typography.bodySmall)
                                 Text("Стек: ${project.detectedStack} · порт ${project.port}")
                                 Text("Статус: ${project.status}")
+                                if (project.status == "RUNNING") {
+                                    val address = LocalNetworkAddress.ipv4(context)
+                                    Text(if (address != null) "В сети: http://$address:${project.port}" else "В сети: IP недоступен")
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(onClick = {
                                         if (project.status == "RUNNING" || project.status == "STARTING") onStop(project.id) else onStart(project)
@@ -374,7 +388,7 @@ private fun HostApp(
                                         selectedLogText = if (logFile.isFile) logFile.readText().takeLast(12000) else "Логов пока нет."
                                     }) { Text("Логи") }
                                     if (project.status == "RUNNING") {
-                                        OutlinedButton(onClick = { onOpenProject(project) }) { Text("Открыть :${project.port}") }
+                                        OutlinedButton(onClick = { onOpenProject(project) }) { Text("Открыть в сети") }
                                     }
                                     OutlinedButton(onClick = { onDelete(project.id) }) { Text("Удалить") }
                                 }
