@@ -1,48 +1,126 @@
 package dev.nullarch.host
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
+
+import android.app.*
 import android.content.Intent
-import android.os.Build
-import android.os.IBinder
-import android.os.PowerManager
+import android.os.*
+import dev.nullarch.host.data.HostDatabase
+import dev.nullarch.host.runtime.ContainerRunner
+import kotlinx.coroutines.*
+import java.io.File
+import java.io.FileOutputStream
+
 class HostingForegroundService : Service() {
-    private var wakeLock: PowerManager.WakeLock? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dao by lazy { HostDatabase.get(this).projectDao() }
+    private var lock: PowerManager.WakeLock? = null
+
     override fun onCreate() {
         super.onCreate()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL_ID, "Локальный хостинг", NotificationManager.IMPORTANCE_LOW))
-        }
-        val power = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NullarcHost::Hosting").apply { setReferenceCounted(false); acquire() }
-        startForeground(NOTIFICATION_ID, notification(0))
+        if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL, "Локальный хостинг", NotificationManager.IMPORTANCE_LOW))
+        startForeground(NOTIFICATION, notification("Ожидание команд"))
     }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) stopSelf() else {
-            val count = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 0) ?: 0
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(count))
+        when (intent?.action) {
+            ACTION_STOP -> stopSelf()
+            ACTION_START_PROJECT -> launchProject(intent)
+            ACTION_STOP_PROJECT -> stopProject(intent.getLongExtra(EXTRA_ID, -1))
+            else -> updateNotification("Сервис NullarcHost активен")
         }
         return START_STICKY
     }
-    private fun notification(count: Int): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID) else {
+
+    private fun launchProject(i: Intent) {
+        val id = i.getLongExtra(EXTRA_ID, -1)
+        if (id <= 0) return
+        scope.launch {
+            try {
+                dao.updateStatus(id, "STARTING")
+                val runner = ContainerRunner(this@HostingForegroundService)
+                val process = runner.start(id, i.getStringExtra(EXTRA_PATH).orEmpty(),
+                    i.getStringExtra(EXTRA_BUILD).orEmpty(), i.getStringExtra(EXTRA_COMMAND).orEmpty(),
+                    i.getStringExtra(EXTRA_ENV) ?: "[]")
+                ContainerRunner.put(id, process)
+                acquireLock()
+                dao.updateStatus(id, "RUNNING")
+                updateNotification("Проект $id запущен")
+                FileOutputStream(runner.log(id), true).bufferedWriter().use { writer ->
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { writer.appendLine(it); writer.flush() }
+                    }
+                }
+                val exit = process.waitFor()
+                ContainerRunner.remove(id)
+                dao.updateStatus(id, if (exit == 0) "STOPPED" else "ERROR")
+                updateNotification("Проект $id завершён · код $exit")
+            } catch (e: Exception) {
+                ContainerRunner.remove(id)
+                dao.updateStatus(id, "ERROR")
+                FileOutputStream(File(filesDir, "logs/project_$id.log"), true).bufferedWriter().use {
+                    it.appendLine("[NullarcHost] ERROR: ${e.message}")
+                }
+                updateNotification("Ошибка запуска проекта $id")
+            } finally {
+                if (ContainerRunner.activeCount() == 0) releaseLock()
+            }
+        }
+    }
+
+    private fun stopProject(id: Long) {
+        if (id <= 0) return
+        scope.launch {
+            ContainerRunner.get(id)?.let { p ->
+                p.destroy()
+                if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
+            }
+            ContainerRunner.remove(id)
+            dao.updateStatus(id, "STOPPED")
+            updateNotification("Проект $id остановлен")
+            if (ContainerRunner.activeCount() == 0) releaseLock()
+        }
+    }
+
+    private fun acquireLock() {
+        if (lock?.isHeld == true) return
+        lock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NullarcHost::Processes")
+            .apply { setReferenceCounted(false); acquire() }
+    }
+
+    private fun releaseLock() { lock?.let { if (it.isHeld) it.release() }; lock = null }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(message))
+    }
+
+    private fun notification(message: String): Notification {
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else {
             @Suppress("DEPRECATION") Notification.Builder(this)
         }
-        return builder.setContentTitle("NullarcHost").setContentText("Активных серверов: $count")
+        return b.setContentTitle("NullarcHost").setContentText(message)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
     }
+
     override fun onDestroy() {
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        scope.cancel()
+        releaseLock()
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
+
     companion object {
         const val ACTION_START = "dev.nullarch.host.action.START"
         const val ACTION_STOP = "dev.nullarch.host.action.STOP"
+        const val ACTION_START_PROJECT = "dev.nullarch.host.action.START_PROJECT"
+        const val ACTION_STOP_PROJECT = "dev.nullarch.host.action.STOP_PROJECT"
         const val EXTRA_ACTIVE_COUNT = "active_count"
-        private const val CHANNEL_ID = "hosting_status"
-        private const val NOTIFICATION_ID = 4101
+        const val EXTRA_ID = "project_id"
+        const val EXTRA_PATH = "project_path"
+        const val EXTRA_BUILD = "build_command"
+        const val EXTRA_COMMAND = "start_command"
+        const val EXTRA_ENV = "env_json"
+        private const val CHANNEL = "hosting_status"
+        private const val NOTIFICATION = 4101
     }
 }

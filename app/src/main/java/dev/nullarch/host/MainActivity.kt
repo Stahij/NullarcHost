@@ -66,8 +66,8 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     },
-                    onStart = { id -> lifecycleScope.launch { database.projectDao().updateStatus(id, "RUNNING"); startHostingService(1) } },
-                    onStop = { id -> lifecycleScope.launch { database.projectDao().updateStatus(id, "STOPPED"); startHostingService(0) } },
+                    onStart = { project -> startProject(project) },
+                    onStop = { id -> stopProject(id) },
                     onDelete = { id -> lifecycleScope.launch { database.projectDao().delete(id) } },
                     onBatterySettings = ::openBatterySettings,
                     onShareConfig = ::shareConfig
@@ -104,6 +104,25 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent) else startService(serviceIntent)
     }
 
+    private fun startProject(project: ProjectEntity) {
+        val config = runCatching { DeploymentConfig.fromJson(project.analysisJson) }.getOrNull()
+        val launch = Intent(this, HostingForegroundService::class.java)
+            .setAction(HostingForegroundService.ACTION_START_PROJECT)
+            .putExtra(HostingForegroundService.EXTRA_ID, project.id)
+            .putExtra(HostingForegroundService.EXTRA_PATH, project.localPath)
+            .putExtra(HostingForegroundService.EXTRA_BUILD, project.buildCommand)
+            .putExtra(HostingForegroundService.EXTRA_COMMAND, project.startCommand)
+            .putExtra(HostingForegroundService.EXTRA_ENV, config?.let { DeploymentConfig.envToJson(it.env) } ?: "[]")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(launch) else startService(launch)
+    }
+
+    private fun stopProject(id: Long) {
+        val stop = Intent(this, HostingForegroundService::class.java)
+            .setAction(HostingForegroundService.ACTION_STOP_PROJECT)
+            .putExtra(HostingForegroundService.EXTRA_ID, id)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(stop) else startService(stop)
+    }
+
     private fun openBatterySettings() {
         val power = getSystemService(POWER_SERVICE) as PowerManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !power.isIgnoringBatteryOptimizations(packageName)) {
@@ -133,7 +152,7 @@ private fun HostApp(
     importedConfig: DeploymentConfig?,
     onImportConsumed: () -> Unit,
     onSaveProject: (DeploymentConfig) -> Unit,
-    onStart: (Long) -> Unit,
+    onStart: (ProjectEntity) -> Unit,
     onStop: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onBatterySettings: () -> Unit,
@@ -338,7 +357,7 @@ private fun HostApp(
                                 Text("Статус: ${project.status}")
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(onClick = {
-                                        if (project.status == "RUNNING") onStop(project.id) else onStart(project.id)
+                                        if (project.status == "RUNNING" || project.status == "STARTING") onStop(project.id) else onStart(project)
                                     }) { Text(if (project.status == "RUNNING") "Стоп" else "Старт") }
                                     OutlinedButton(onClick = { selectedLogs = project }) { Text("Конфиг") }
                                     OutlinedButton(onClick = { onDelete(project.id) }) { Text("Удалить") }

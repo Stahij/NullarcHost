@@ -6,7 +6,11 @@ Offline-first Android PaaS and local VPS manager.
 
 - Milestone 1: Kotlin, Jetpack Compose Material 3, Room persistence, foreground hosting service, device CPU/RAM overview, and debug APK CI.
 - Milestone 2: public GitHub ZIP archive download, local manifest inspection, stack/command/port detection, .env.example parsing, editable deployment configuration, JSON sharing/import through Android Sharesheet, and optional JNI bridge for llama.cpp.
-- Milestone 3: PRoot Linux runtime and real project process management.
+- Milestone 3 initial runtime: ARM64 PRoot bootstrap, checksum-verified Alpine minirootfs, project process execution, and per-project logs.
+
+## Runtime boundaries
+
+The runtime installer targets ARM64 Android devices. It downloads a portable PRoot executable and Alpine 3.25.0 minirootfs; the Alpine archive is checked against its published SHA-256 checksum. Project commands execute inside Alpine through PRoot, not Docker or a kernel container. Port forwarding and public ingress are not implemented yet.
 
 ## Build
 
