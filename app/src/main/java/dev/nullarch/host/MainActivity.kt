@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
                     onStop = { id -> stopProject(id) },
                     onDelete = { id -> lifecycleScope.launch { database.projectDao().delete(id) } },
                     onBatterySettings = ::openBatterySettings,
+                    onOpenProject = ::openProjectPort,
                     onShareConfig = ::shareConfig
                 )
             }
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
             .setAction(HostingForegroundService.ACTION_START_PROJECT)
             .putExtra(HostingForegroundService.EXTRA_ID, project.id)
             .putExtra(HostingForegroundService.EXTRA_PATH, project.localPath)
+            .putExtra(HostingForegroundService.EXTRA_STACK, project.detectedStack)
             .putExtra(HostingForegroundService.EXTRA_BUILD, project.buildCommand)
             .putExtra(HostingForegroundService.EXTRA_COMMAND, project.startCommand)
             .putExtra(HostingForegroundService.EXTRA_ENV, config?.let { DeploymentConfig.envToJson(it.env) } ?: "[]")
@@ -121,6 +123,11 @@ class MainActivity : ComponentActivity() {
             .setAction(HostingForegroundService.ACTION_STOP_PROJECT)
             .putExtra(HostingForegroundService.EXTRA_ID, id)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(stop) else startService(stop)
+    }
+
+    private fun openProjectPort(project: ProjectEntity) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:${project.port}"))
+        runCatching { startActivity(intent) }
     }
 
     private fun openBatterySettings() {
@@ -156,6 +163,7 @@ private fun HostApp(
     onStop: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onBatterySettings: () -> Unit,
+    onOpenProject: (ProjectEntity) -> Unit,
     onShareConfig: (DeploymentConfig) -> Unit
 ) {
     var tab by remember { mutableStateOf("servers") }
@@ -166,6 +174,7 @@ private fun HostApp(
     var inspecting by remember { mutableStateOf(false) }
     var inspectionError by remember { mutableStateOf<String?>(null) }
     var selectedLogs by remember { mutableStateOf<ProjectEntity?>(null) }
+    var selectedLogText by remember { mutableStateOf("") }
     val projects by projectsFlow.collectAsState(initial = emptyList())
     var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
     val context = LocalContext.current
@@ -359,7 +368,14 @@ private fun HostApp(
                                     Button(onClick = {
                                         if (project.status == "RUNNING" || project.status == "STARTING") onStop(project.id) else onStart(project)
                                     }) { Text(if (project.status == "RUNNING") "Стоп" else "Старт") }
-                                    OutlinedButton(onClick = { selectedLogs = project }) { Text("Конфиг") }
+                                    OutlinedButton(onClick = {
+                                        selectedLogs = project
+                                        val logFile = java.io.File(context.filesDir, "logs/project_${project.id}.log")
+                                        selectedLogText = if (logFile.isFile) logFile.readText().takeLast(12000) else "Логов пока нет."
+                                    }) { Text("Логи") }
+                                    if (project.status == "RUNNING") {
+                                        OutlinedButton(onClick = { onOpenProject(project) }) { Text("Открыть :${project.port}") }
+                                    }
                                     OutlinedButton(onClick = { onDelete(project.id) }) { Text("Удалить") }
                                 }
                             }
@@ -373,13 +389,9 @@ private fun HostApp(
     selectedLogs?.let { project ->
         AlertDialog(
             onDismissRequest = { selectedLogs = null },
-            title = { Text("Конфигурация · ${project.name}") },
+            title = { Text("Логи · ${project.name}") },
             text = {
-                Text(
-                    "Подготовка: ${project.buildCommand.ifBlank { "не определена" }}\n" +
-                        "Запуск: ${project.startCommand.ifBlank { "не определена" }}\n" +
-                        "Каталог: ${project.localPath.ifBlank { "не загружен" }}"
-                )
+                Text(selectedLogText, style = MaterialTheme.typography.bodySmall)
             },
             confirmButton = { Button(onClick = { selectedLogs = null }) { Text("Закрыть") } }
         )

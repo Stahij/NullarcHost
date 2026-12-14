@@ -39,8 +39,8 @@ class HostingForegroundService : Service() {
                 dao.updateStatus(id, "STARTING")
                 val runner = ContainerRunner(this@HostingForegroundService)
                 val process = runner.start(id, i.getStringExtra(EXTRA_PATH).orEmpty(),
-                    i.getStringExtra(EXTRA_BUILD).orEmpty(), i.getStringExtra(EXTRA_COMMAND).orEmpty(),
-                    i.getStringExtra(EXTRA_ENV) ?: "[]")
+                    i.getStringExtra(EXTRA_STACK).orEmpty(), i.getStringExtra(EXTRA_BUILD).orEmpty(),
+                    i.getStringExtra(EXTRA_COMMAND).orEmpty(), i.getStringExtra(EXTRA_ENV) ?: "[]")
                 ContainerRunner.put(id, process)
                 acquireLock()
                 dao.updateStatus(id, "RUNNING")
@@ -117,6 +117,7 @@ class HostingForegroundService : Service() {
         const val EXTRA_ACTIVE_COUNT = "active_count"
         const val EXTRA_ID = "project_id"
         const val EXTRA_PATH = "project_path"
+        const val EXTRA_STACK = "project_stack"
         const val EXTRA_BUILD = "build_command"
         const val EXTRA_COMMAND = "start_command"
         const val EXTRA_ENV = "env_json"

@@ -3,10 +3,12 @@ import android.content.Context
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+
 class ContainerRunner(private val context:Context) {
  private val runtime=AlpineRuntimeInstaller(context)
- suspend fun start(id:Long,localPath:String,build:String,start:String,envJson:String):Process {
+ suspend fun start(id:Long,localPath:String,stack:String,build:String,start:String,envJson:String):Process {
   if(!runtime.installed()) runtime.install()
+  runtime.ensurePackages(stack)
   val root=File(context.filesDir,"repositories").canonicalFile
   val project=File(localPath).canonicalFile
   require(project.isDirectory && project.toPath().startsWith(root.toPath())) { "Локальная копия проекта отсутствует." }
