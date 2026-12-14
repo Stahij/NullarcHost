@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { request } from "node:http";
 import WebSocket from "ws";
 
 async function startRelay(t) {
@@ -36,10 +37,25 @@ test("health, invalid routes and offline hosts are handled", async t => {
 
 test("rejects unauthenticated agent WebSocket connections", async t => {
   const { port } = await startRelay(t);
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/agent/demo`);
-  const [, response] = await once(ws, "unexpected-response");
+  const response = await new Promise((resolve, reject) => {
+    const req = request({
+      hostname: "127.0.0.1",
+      port,
+      path: "/agent/demo",
+      method: "GET",
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Version": "13",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="
+      }
+    }, resolve);
+    req.once("error", reject);
+    req.end();
+  });
   assert.equal(response.statusCode, 401);
-  ws.terminate();
+  response.resume();
+  await once(response, "end");
 });
 
 test("forwards HTTP requests to a connected phone agent", async t => {
