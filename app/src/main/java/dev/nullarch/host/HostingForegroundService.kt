@@ -6,6 +6,7 @@ import android.os.*
 import dev.nullarch.host.data.HostDatabase
 import dev.nullarch.host.runtime.ContainerRunner
 import dev.nullarch.host.runtime.CloudflareTunnelManager
+import dev.nullarch.host.runtime.RelayAgentManager
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.FileOutputStream
@@ -28,6 +29,8 @@ class HostingForegroundService : Service() {
             ACTION_START_PROJECT -> launchProject(intent)
             ACTION_START_TUNNEL -> launchTunnel()
             ACTION_STOP_TUNNEL -> stopTunnel()
+            ACTION_START_RELAY -> startRelay()
+            ACTION_STOP_RELAY -> stopRelay()
             ACTION_STOP_PROJECT -> stopProject(intent.getLongExtra(EXTRA_ID, -1))
             else -> updateNotification("Сервис NullarcHost активен")
         }
@@ -106,7 +109,7 @@ class HostingForegroundService : Service() {
                 }
                 updateNotification("Ошибка Cloudflare Tunnel")
             } finally {
-                if (ContainerRunner.activeCount() == 0 && !CloudflareTunnelManager.isRunning()) releaseLock()
+                if (ContainerRunner.activeCount() == 0 && !CloudflareTunnelManager.isRunning() && !RelayAgentManager.isRunning()) releaseLock()
             }
         }
     }
@@ -117,6 +120,29 @@ class HostingForegroundService : Service() {
             updateNotification("Cloudflare Tunnel остановлен")
             if (ContainerRunner.activeCount() == 0) releaseLock()
         }
+    }
+
+    private fun startRelay() {
+        try {
+            RelayAgentManager.start(this@HostingForegroundService) { message ->
+                FileOutputStream(File(filesDir, "logs/relay-agent.log"), true).bufferedWriter().use {
+                    it.appendLine("[NullarcHost] $message")
+                }
+            }
+            acquireLock()
+            updateNotification("Relay Gateway подключается")
+        } catch (error: Exception) {
+            FileOutputStream(File(filesDir, "logs/relay-agent.log"), true).bufferedWriter().use {
+                it.appendLine("[NullarcHost] ERROR: ${error.message}")
+            }
+            updateNotification("Ошибка запуска Relay Gateway")
+        }
+    }
+
+    private fun stopRelay() {
+        RelayAgentManager.stop()
+        updateNotification("Relay Gateway остановлен")
+        if (ContainerRunner.activeCount() == 0 && !CloudflareTunnelManager.isRunning()) releaseLock()
     }
 
     private fun acquireLock() {
@@ -142,6 +168,7 @@ class HostingForegroundService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        RelayAgentManager.stop()
         releaseLock()
         super.onDestroy()
     }
@@ -154,6 +181,8 @@ class HostingForegroundService : Service() {
         const val ACTION_STOP_PROJECT = "dev.nullarch.host.action.STOP_PROJECT"
         const val ACTION_START_TUNNEL = "dev.nullarch.host.action.START_TUNNEL"
         const val ACTION_STOP_TUNNEL = "dev.nullarch.host.action.STOP_TUNNEL"
+        const val ACTION_START_RELAY = "dev.nullarch.host.action.START_RELAY"
+        const val ACTION_STOP_RELAY = "dev.nullarch.host.action.STOP_RELAY"
         const val EXTRA_ACTIVE_COUNT = "active_count"
         const val EXTRA_ID = "project_id"
         const val EXTRA_PATH = "project_path"

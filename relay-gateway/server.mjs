@@ -105,7 +105,9 @@ const server = http.createServer(async (req, res) => {
   let body;
   try {
     body = await readBody(req);
-    const response = await relayRequest(siteId, req, body);
+    const forwardedRequest = Object.create(req);
+    forwardedRequest.url = match[2] || "/";
+    const response = await relayRequest(siteId, forwardedRequest, body);
     const responseBody = Buffer.from(response.body || "", "base64");
     const headers = response.headers || {};
     const safeHeaders = {};
@@ -124,7 +126,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 12 * 1024 * 1024 });
 server.on("upgrade", (req, socket, head) => {
   const match = req.url.match(/^\/agent\/([a-zA-Z0-9_-]{1,64})$/);
   if (!match || !AGENT_TOKEN || !constantTimeEqual(req.headers.authorization?.replace(/^Bearer\s+/i, ""), AGENT_TOKEN)) {

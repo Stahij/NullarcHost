@@ -28,6 +28,7 @@ import dev.nullarch.host.deploy.DeploymentConfig
 import dev.nullarch.host.deploy.GitHubRepoClient
 import dev.nullarch.host.deploy.ProjectAnalyzer
 import dev.nullarch.host.runtime.CloudflareTunnelManager
+import dev.nullarch.host.runtime.RelayAgentManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -76,7 +77,11 @@ class MainActivity : ComponentActivity() {
                     onSaveTunnelToken = { token -> CloudflareTunnelManager.saveToken(this, token) },
                     onStartTunnel = ::startTunnel,
                     onStopTunnel = ::stopTunnel,
-                    tunnelTokenSaved = CloudflareTunnelManager.hasToken(this)
+                    tunnelTokenSaved = CloudflareTunnelManager.hasToken(this),
+                    onSaveRelayConfig = { url, site, token, port -> RelayAgentManager.saveConfig(this, url, site, token, port) },
+                    onStartRelay = ::startRelay,
+                    onStopRelay = ::stopRelay,
+                    relayConfigured = RelayAgentManager.hasConfig(this)
                 )
             }
         }
@@ -143,6 +148,16 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
     }
 
+    private fun startRelay() {
+        val intent = Intent(this, HostingForegroundService::class.java).setAction(HostingForegroundService.ACTION_START_RELAY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun stopRelay() {
+        val intent = Intent(this, HostingForegroundService::class.java).setAction(HostingForegroundService.ACTION_STOP_RELAY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+    }
+
     private fun openProjectPort(project: ProjectEntity) {
         val host = LocalNetworkAddress.ipv4(this) ?: "127.0.0.1"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://$host:${project.port}"))
@@ -187,7 +202,11 @@ private fun HostApp(
     onSaveTunnelToken: (String) -> Unit,
     onStartTunnel: () -> Unit,
     onStopTunnel: () -> Unit,
-    tunnelTokenSaved: Boolean
+    tunnelTokenSaved: Boolean,
+    onSaveRelayConfig: (String, String, String, Int) -> Unit,
+    onStartRelay: () -> Unit,
+    onStopRelay: () -> Unit,
+    relayConfigured: Boolean
 ) {
     var tab by remember { mutableStateOf("servers") }
     var category by remember { mutableStateOf(projectCategories.first()) }
@@ -200,6 +219,12 @@ private fun HostApp(
     var selectedLogText by remember { mutableStateOf("") }
     var tunnelToken by remember { mutableStateOf("") }
     var tunnelMessage by remember { mutableStateOf("") }
+    var relayUrl by remember { mutableStateOf("https://relay.example.com") }
+    var relaySiteId by remember { mutableStateOf("my-phone") }
+    var relayToken by remember { mutableStateOf("") }
+    var relayPort by remember { mutableStateOf("8080") }
+    var relayMessage by remember { mutableStateOf("") }
+    var relaySaved by remember { mutableStateOf(relayConfigured) }
     val projects by projectsFlow.collectAsState(initial = emptyList())
     val context = LocalContext.current
     var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
@@ -410,6 +435,30 @@ private fun HostApp(
                             "В панели Cloudflare заранее настройте Public Hostname и Service на http://localhost:ПОРТ проекта. Токен даёт право подключать туннель — не передавайте его другим.",
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
+                }
+                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Собственный Relay Gateway", style = MaterialTheme.typography.titleMedium)
+                        Text(if (relaySaved) "Настройки Relay сохранены в защищённом хранилище." else "Подключите телефон к собственному публичному Gateway. Сайты продолжают выполняться на телефоне.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value = relayUrl, onValueChange = { relayUrl = it }, label = { Text("Gateway URL (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(value = relaySiteId, onValueChange = { relaySiteId = it }, label = { Text("Site ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(value = relayToken, onValueChange = { relayToken = it }, label = { Text("Relay Agent Token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(value = relayPort, onValueChange = { relayPort = it.filter(Char::isDigit).take(5) }, label = { Text("Локальный порт сайта") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    onSaveRelayConfig(relayUrl, relaySiteId, relayToken, relayPort.toInt())
+                                    relayToken = ""
+                                    relaySaved = true
+                                    relayMessage = "Настройки Relay сохранены."
+                                }.onFailure { relayMessage = it.message ?: "Ошибка сохранения настроек." }
+                            }, enabled = relayUrl.isNotBlank() && relaySiteId.isNotBlank() && relayToken.isNotBlank() && (relayPort.toIntOrNull() ?: 0) in 1..65535) { Text("Сохранить") }
+                            Button(onClick = onStartRelay, enabled = relaySaved) { Text("Подключить") }
+                            OutlinedButton(onClick = onStopRelay) { Text("Отключить") }
+                        }
+                        if (relayMessage.isNotBlank()) Text(relayMessage, style = MaterialTheme.typography.bodySmall)
+                        Text("Gateway должен быть доступен по HTTPS/WSS, а сайт на телефоне — уже запущен на указанном порту. Токен не публикуйте.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 MetricCard("CPU приложения", stats.cpuPercent / 100f, stats.cpuPercent.asPercent())
