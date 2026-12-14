@@ -4,10 +4,10 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
-    name: Assemble debug APK
+    name: Assemble and publish debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -24,10 +24,25 @@ jobs:
           gradle-version: "8.9"
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: nullarchhost-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish public GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: NullarcHost — latest debug APK
+          body: |
+            Automatically published debug APK from the latest successful build on main.
+
+            This is a development build, not a production-signed release.
+          target_commitish: main
+          prerelease: true
+          make_latest: false
+          files: app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          fail_on_unmatched_files: true
