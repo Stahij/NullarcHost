@@ -58,9 +58,11 @@ object CloudflareTunnelManager {
             "Cloudflare Tunnel поддерживается только на ARM64."
         }
 
+        val installer = AlpineRuntimeInstaller(context)
+        if (!installer.installed()) installer.install()
         val runtime = File(context.filesDir, "runtime")
         val rootfs = File(runtime, "rootfs")
-        require(File(rootfs, "bin/sh").isFile) { "Сначала установите Alpine runtime, запустив любой проект." }
+        require(File(rootfs, "bin/sh").isFile) { "Не удалось подготовить Alpine runtime." }
         val binary = File(rootfs, "usr/local/bin/cloudflared")
         if (!binary.isFile || !binary.canExecute()) {
             val downloaded = File(runtime, "cloudflared-$VERSION")
