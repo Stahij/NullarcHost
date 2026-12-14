@@ -1,4 +1,5 @@
 package dev.nullarch.host
+
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -13,102 +14,319 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import dev.nullarch.host.data.HostDatabase
 import dev.nullarch.host.data.ProjectEntity
+import dev.nullarch.host.deploy.DeploymentConfig
+import dev.nullarch.host.deploy.GitHubRepoClient
+import dev.nullarch.host.deploy.ProjectAnalyzer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val database by lazy { HostDatabase.get(this) }
+    private var importedConfig by mutableStateOf<DeploymentConfig?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptSharedConfiguration(intent)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
         startHostingService(0)
         setContent {
             MaterialTheme {
-                HostApp(database.projectDao().observeAll(),
-                    onAddProject = { name, url, category -> lifecycleScope.launch { database.projectDao().insert(ProjectEntity(name = name, repositoryUrl = url, category = category)) } },
-                    onStart = { id -> lifecycleScope.launch {
-                        database.projectDao().updateStatus(id, "RUNNING")
-                        val count = database.projectDao().observeAll()
-                        startHostingService(1)
-                    } },
+                HostApp(
+                    projectsFlow = database.projectDao().observeAll(),
+                    importedConfig = importedConfig,
+                    onImportConsumed = { importedConfig = null },
+                    onSaveProject = { config ->
+                        lifecycleScope.launch {
+                            database.projectDao().insert(
+                                ProjectEntity(
+                                    name = config.projectName,
+                                    repositoryUrl = config.repositoryUrl,
+                                    category = config.category,
+                                    detectedStack = config.detectedStack,
+                                    buildCommand = config.buildCommand,
+                                    startCommand = config.startCommand,
+                                    port = config.port,
+                                    envJson = DeploymentConfig.envToJson(config.env),
+                                    localPath = config.localPath,
+                                    analysisJson = config.toJson()
+                                )
+                            )
+                        }
+                    },
+                    onStart = { id -> lifecycleScope.launch { database.projectDao().updateStatus(id, "RUNNING"); startHostingService(1) } },
                     onStop = { id -> lifecycleScope.launch { database.projectDao().updateStatus(id, "STOPPED"); startHostingService(0) } },
                     onDelete = { id -> lifecycleScope.launch { database.projectDao().delete(id) } },
-                    onBatterySettings = ::openBatterySettings
+                    onBatterySettings = ::openBatterySettings,
+                    onShareConfig = ::shareConfig
                 )
             }
         }
     }
-    private fun startHostingService(count: Int) {
-        val intent = Intent(this, HostingForegroundService::class.java).setAction(HostingForegroundService.ACTION_START)
-            .putExtra(HostingForegroundService.EXTRA_ACTIVE_COUNT, count)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptSharedConfiguration(intent)
     }
+
+    private fun acceptSharedConfiguration(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        importedConfig = runCatching { DeploymentConfig.fromJson(text) }.getOrNull()
+    }
+
+    private fun shareConfig(config: DeploymentConfig) {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "NullarcHost deployment configuration")
+            putExtra(Intent.EXTRA_TEXT, config.toJson())
+        }
+        startActivity(Intent.createChooser(sendIntent, "Экспорт конфигурации"))
+    }
+
+    private fun startHostingService(count: Int) {
+        val serviceIntent = Intent(this, HostingForegroundService::class.java)
+            .setAction(HostingForegroundService.ACTION_START)
+            .putExtra(HostingForegroundService.EXTRA_ACTIVE_COUNT, count)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent) else startService(serviceIntent)
+    }
+
     private fun openBatterySettings() {
         val power = getSystemService(POWER_SERVICE) as PowerManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !power.isIgnoringBatteryOptimizations(packageName)) {
-            runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
-                .onFailure { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-        } else startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            runCatching {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            }.onFailure {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        } else {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
     }
 }
-private val categories = listOf("Telegram Bot", "Telegram Mini App", "Веб-сайт / Лендинг", "Маркетплейс / Онлайн-магазин", "Custom Backend API")
+
+private val projectCategories = listOf(
+    "Telegram Bot",
+    "Telegram Mini App",
+    "Веб-сайт / Лендинг",
+    "Маркетплейс / Онлайн-магазин",
+    "Custom Backend API"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HostApp(
-    projectsFlow: Flow<List<ProjectEntity>>, onAddProject: (String, String, String) -> Unit,
-    onStart: (Long) -> Unit, onStop: (Long) -> Unit, onDelete: (Long) -> Unit, onBatterySettings: () -> Unit
+    projectsFlow: Flow<List<ProjectEntity>>,
+    importedConfig: DeploymentConfig?,
+    onImportConsumed: () -> Unit,
+    onSaveProject: (DeploymentConfig) -> Unit,
+    onStart: (Long) -> Unit,
+    onStop: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    onBatterySettings: () -> Unit,
+    onShareConfig: (DeploymentConfig) -> Unit
 ) {
     var tab by remember { mutableStateOf("servers") }
-    var category by remember { mutableStateOf(categories.first()) }
-    var url by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var logs by remember { mutableStateOf<ProjectEntity?>(null) }
+    var category by remember { mutableStateOf(projectCategories.first()) }
+    var repositoryUrl by remember { mutableStateOf("") }
+    var projectName by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf<DeploymentConfig?>(null) }
+    var inspecting by remember { mutableStateOf(false) }
+    var inspectionError by remember { mutableStateOf<String?>(null) }
+    var selectedLogs by remember { mutableStateOf<ProjectEntity?>(null) }
     val projects by projectsFlow.collectAsState(initial = emptyList())
     var stats by remember { mutableStateOf(DeviceStats(0f, 0, 0)) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(Unit) {
         val monitor = DeviceMonitor(context)
-        while (true) { stats = monitor.read(); delay(1500) }
+        while (true) {
+            stats = monitor.read()
+            delay(1500)
+        }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("NullarcHost") }) }) { inset ->
-        Column(Modifier.fillMaxSize().padding(inset).padding(horizontal = 16.dp)) {
+
+    LaunchedEffect(importedConfig) {
+        importedConfig?.let { imported ->
+            draft = imported
+            projectName = imported.projectName
+            repositoryUrl = imported.repositoryUrl
+            category = imported.category
+            tab = "deploy"
+            onImportConsumed()
+        }
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("NullarcHost") }) }) { insets ->
+        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { tab = "servers" }, modifier = Modifier.weight(1f)) { Text("Мои серверы") }
-                OutlinedButton(onClick = { tab = "deploy" }, modifier = Modifier.weight(1f)) { Text("Новый проект") }
+                OutlinedButton(onClick = { tab = "deploy" }, modifier = Modifier.weight(1f)) { Text("Деплой") }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+
             if (tab == "deploy") {
-                Text("Категория проекта", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                categories.forEach { item ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { category = item },
-                        colors = CardDefaults.cardColors(containerColor = if (category == item) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
-                        Text(item, Modifier.padding(14.dp))
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Text("Анализ GitHub", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Архив публичного репозитория скачивается и анализируется локально.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("Категория проекта", style = MaterialTheme.typography.titleMedium)
+                    }
+                    items(projectCategories) { item ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { category = item },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (category == item) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface
+                            )
+                        ) {
+                            Text(item, Modifier.padding(12.dp))
+                        }
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = projectName,
+                            onValueChange = { value -> projectName = value; draft = draft?.copy(projectName = value) },
+                            label = { Text("Название проекта") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = repositoryUrl,
+                            onValueChange = { value -> repositoryUrl = value; draft = draft?.copy(repositoryUrl = value) },
+                            label = { Text("Ссылка на GitHub") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                inspecting = true
+                                inspectionError = null
+                                draft = null
+                                scope.launch {
+                                    try {
+                                        val snapshot = GitHubRepoClient(context).download(repositoryUrl.trim())
+                                        draft = withContext(Dispatchers.Default) {
+                                            ProjectAnalyzer().analyze(snapshot, repositoryUrl.trim(), category, projectName.trim())
+                                        }
+                                    } catch (error: Exception) {
+                                        inspectionError = error.message ?: "Не удалось проанализировать репозиторий"
+                                    } finally {
+                                        inspecting = false
+                                    }
+                                }
+                            },
+                            enabled = !inspecting && projectName.isNotBlank() && repositoryUrl.startsWith("https://github.com/"),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (inspecting) "Скачивание и анализ…" else "Скачать и проанализировать")
+                        }
+                        if (inspecting) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("Загрузка архива GitHub и разбор манифестов…", style = MaterialTheme.typography.bodySmall)
+                        }
+                        inspectionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+
+                    draft?.let { config ->
+                        item {
+                            Divider()
+                            Text("Автоконфигурация", style = MaterialTheme.typography.titleLarge)
+                            Text("Стек: ${config.detectedStack}", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Файлы: ${config.detectedFiles.joinToString().ifBlank { "манифесты не найдены" }}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedTextField(
+                                value = config.buildCommand,
+                                onValueChange = { value -> draft = draft?.copy(buildCommand = value) },
+                                label = { Text("Команда подготовки") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = config.startCommand,
+                                onValueChange = { value -> draft = draft?.copy(startCommand = value) },
+                                label = { Text("Команда запуска") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = config.port.toString(),
+                                onValueChange = { value ->
+                                    val port = value.toIntOrNull()
+                                    if (port != null && port in 1..65535) draft = draft?.copy(port = port)
+                                },
+                                label = { Text("Порт (1–65535)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Переменные окружения (.env)", style = MaterialTheme.typography.titleMedium)
+                            if (config.env.isEmpty()) Text("Файл .env.example не обнаружен.")
+                        }
+                        items(config.env, key = { it.name }) { variable ->
+                            OutlinedTextField(
+                                value = variable.value,
+                                onValueChange = { value ->
+                                    draft = draft?.let { current ->
+                                        current.copy(env = current.env.map { entry ->
+                                            if (entry.name == variable.name) entry.copy(value = value) else entry
+                                        })
+                                    }
+                                },
+                                label = { Text(variable.name + if (variable.required) " · обязательно" else "") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                        }
+                        item {
+                            if (config.aiAdvice.isNotBlank()) {
+                                Text("Примечания анализатора", style = MaterialTheme.typography.titleMedium)
+                                Text(config.aiAdvice, style = MaterialTheme.typography.bodySmall)
+                            }
+                            OutlinedButton(
+                                onClick = { onShareConfig(draft ?: config) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Экспорт JSON через Android Share") }
+                            Button(
+                                onClick = { draft?.let(onSaveProject); draft = null; tab = "servers" },
+                                enabled = draft != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Сохранить конфигурацию локально") }
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(name, { name = it }, label = { Text("Название проекта") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(url, { url = it }, label = { Text("Ссылка на GitHub") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { onAddProject(name.trim(), url.trim(), category); name = ""; url = ""; tab = "servers" },
-                    enabled = name.isNotBlank() && url.startsWith("https://github.com/"), modifier = Modifier.fillMaxWidth()) { Text("Добавить в локальные проекты") }
             } else {
                 Text("Мониторинг устройства", style = MaterialTheme.typography.titleLarge)
                 MetricCard("CPU приложения", stats.cpuPercent / 100f, stats.cpuPercent.asPercent())
                 MetricCard("Использование RAM устройства", stats.ramPercent / 100f, "${stats.usedRamMb} / ${stats.totalRamMb} MB")
-                OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth()) { Text("Исключение из энергосбережения") }
+                OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("Исключение из энергосбережения")
+                }
                 Spacer(Modifier.height(10.dp))
                 Text("Мои серверы · ${projects.size}", style = MaterialTheme.typography.titleLarge)
-                if (projects.isEmpty()) Text("Проектов пока нет. Добавьте GitHub-репозиторий.", Modifier.padding(vertical = 16.dp))
+                if (projects.isEmpty()) {
+                    Text("Проектов пока нет. Добавьте GitHub-репозиторий.", Modifier.padding(vertical = 16.dp))
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(projects, key = { it.id }) { project ->
                         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -116,10 +334,13 @@ private fun HostApp(
                                 Text(project.name, style = MaterialTheme.typography.titleMedium)
                                 Text(project.category, style = MaterialTheme.typography.bodySmall)
                                 Text(project.repositoryUrl, style = MaterialTheme.typography.bodySmall)
+                                Text("Стек: ${project.detectedStack} · порт ${project.port}")
                                 Text("Статус: ${project.status}")
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Button(onClick = { if (project.status == "RUNNING") onStop(project.id) else onStart(project.id) }) { Text(if (project.status == "RUNNING") "Стоп" else "Старт") }
-                                    OutlinedButton(onClick = { logs = project }) { Text("Логи") }
+                                    Button(onClick = {
+                                        if (project.status == "RUNNING") onStop(project.id) else onStart(project.id)
+                                    }) { Text(if (project.status == "RUNNING") "Стоп" else "Старт") }
+                                    OutlinedButton(onClick = { selectedLogs = project }) { Text("Конфиг") }
                                     OutlinedButton(onClick = { onDelete(project.id) }) { Text("Удалить") }
                                 }
                             }
@@ -129,17 +350,31 @@ private fun HostApp(
             }
         }
     }
-    logs?.let { project ->
-        AlertDialog(onDismissRequest = { logs = null }, title = { Text("Логи · ${project.name}") },
-            text = { Text("Проект сохранён локально. Поток stdout/stderr будет подключён вместе с движком исполнения на следующей вехе.") },
-            confirmButton = { Button(onClick = { logs = null }) { Text("Закрыть") } })
+
+    selectedLogs?.let { project ->
+        AlertDialog(
+            onDismissRequest = { selectedLogs = null },
+            title = { Text("Конфигурация · ${project.name}") },
+            text = {
+                Text(
+                    "Подготовка: ${project.buildCommand.ifBlank { "не определена" }}\n" +
+                        "Запуск: ${project.startCommand.ifBlank { "не определена" }}\n" +
+                        "Каталог: ${project.localPath.ifBlank { "не загружен" }}"
+                )
+            },
+            confirmButton = { Button(onClick = { selectedLogs = null }) { Text("Закрыть") } }
+        )
     }
 }
+
 @Composable
 private fun MetricCard(title: String, progress: Float, value: String) {
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(title); Text(value, style = MaterialTheme.typography.labelLarge) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title)
+                Text(value, style = MaterialTheme.typography.labelLarge)
+            }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         }

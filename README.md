@@ -2,15 +2,16 @@
 
 Offline-first Android PaaS and local VPS manager.
 
-## Milestone 1
+## Current implementation
 
-Android foundation built with Kotlin, Jetpack Compose Material 3, Room, and a foreground hosting service. The first milestone provides project category selection, GitHub repository entry, a local server dashboard, device CPU/RAM telemetry, notification channel setup, and battery-optimization settings entry point.
+- Milestone 1: Kotlin, Jetpack Compose Material 3, Room persistence, foreground hosting service, device CPU/RAM overview, and debug APK CI.
+- Milestone 2: public GitHub ZIP archive download, local manifest inspection, stack/command/port detection, .env.example parsing, editable deployment configuration, JSON sharing/import through Android Sharesheet, and optional JNI bridge for llama.cpp.
+- Milestone 3: PRoot Linux runtime and real project process management.
 
 ## Build
 
-Open this repository in Android Studio or run the `Build debug APK` GitHub Actions workflow. The workflow publishes `app-debug.apk` as an artifact.
+GitHub Actions runs :app:assembleDebug on pushes to main and uploads app-debug.apk as an artifact.
 
-## Requirements
+## Runtime boundaries
 
-- Android 8.0 (API 26) or newer
-- JDK 17
+Repository inspection currently supports public GitHub repositories and performs archive extraction locally. The JNI bridge is an integration seam: without the native llama.cpp library and a GGUF model, the deterministic offline analyzer is used. Dockerfile detection is informational; Docker execution is not provided by PRoot.
