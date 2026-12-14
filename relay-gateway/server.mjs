@@ -47,11 +47,14 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let exceeded = false;
     req.on("data", chunk => {
+      if (exceeded) return;
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
+        exceeded = true;
         reject(Object.assign(new Error("Request body too large"), { statusCode: 413 }));
-        req.destroy();
+        req.resume();
         return;
       }
       chunks.push(chunk);
