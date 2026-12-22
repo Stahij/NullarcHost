@@ -39,6 +39,26 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Prepare Android signing directory
+        run: mkdir -p "$HOME/.android"
+      - name: Restore persistent debug signing key
+        id: debug-signing-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nullarchhost-debug-keystore-v2
+      - name: Generate persistent debug signing key on cache miss
+        if: steps.debug-signing-cache.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=NullarcHost Debug,O=NullarcHost,C=KZ"
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK artifact
