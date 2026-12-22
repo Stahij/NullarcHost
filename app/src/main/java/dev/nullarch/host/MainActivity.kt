@@ -396,100 +396,74 @@ private fun HostApp(
                     }
                 }
             } else {
-                Text("Мониторинг устройства", style = MaterialTheme.typography.titleLarge)
-                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Локальная сеть", style = MaterialTheme.typography.titleMedium)
-                        Text(if (lanAddress != null) "IP устройства: $lanAddress" else "Wi-Fi/LAN IPv4 не обнаружен")
-                        Text("Проекты должны слушать 0.0.0.0, а не только localhost.", style = MaterialTheme.typography.bodySmall)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().imePadding(),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Text("Мониторинг устройства", style = MaterialTheme.typography.titleLarge)
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Локальная сеть", style = MaterialTheme.typography.titleMedium)
+                                Text(if (lanAddress != null) "IP устройства: $lanAddress" else "Wi-Fi/LAN IPv4 не обнаружен")
+                                Text("Проекты должны слушать 0.0.0.0, а не только localhost.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
-                }
-                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Внешний доступ · Cloudflare Tunnel", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (tunnelTokenSaved) "Tunnel Token сохранён в зашифрованном хранилище Android."
-                            else "Вставьте Tunnel Token из Cloudflare Zero Trust → Networks → Tunnels.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        OutlinedTextField(
-                            value = tunnelToken,
-                            onValueChange = { tunnelToken = it },
-                            label = { Text("Cloudflare Tunnel Token") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Внешний доступ · Cloudflare Tunnel", style = MaterialTheme.typography.titleMedium)
+                                Text(if (tunnelTokenSaved) "Tunnel Token сохранён в зашифрованном хранилище Android." else "Вставьте Tunnel Token из Cloudflare Zero Trust → Networks → Tunnels.", style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(value = tunnelToken, onValueChange = { tunnelToken = it }, label = { Text("Cloudflare Tunnel Token") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
                                         runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; tunnelMessage = "Токен сохранён защищённо." }
                                             .onFailure { tunnelMessage = it.message ?: "Ошибка сохранения токена." }
-                                    },
-                                    enabled = tunnelToken.isNotBlank(),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Сохранить токен", maxLines = 1) }
-                                Button(onClick = onStartTunnel, enabled = tunnelTokenSaved, modifier = Modifier.weight(1f)) {
-                                    Text("Запустить", maxLines = 1)
+                                    }, enabled = tunnelToken.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить токен") }
+                                    Button(onClick = onStartTunnel, enabled = tunnelTokenSaved, modifier = Modifier.weight(1f)) { Text("Запустить") }
                                 }
-                            }
-                            OutlinedButton(onClick = onStopTunnel, modifier = Modifier.fillMaxWidth()) {
-                                Text("Остановить")
+                                OutlinedButton(onClick = onStopTunnel, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
+                                if (tunnelMessage.isNotBlank()) Text(tunnelMessage, style = MaterialTheme.typography.bodySmall)
+                                Text("В панели Cloudflare заранее настройте Public Hostname и Service на http://localhost:ПОРТ проекта. Токен даёт право подключать туннель — не передавайте его другим.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        if (tunnelMessage.isNotBlank()) Text(tunnelMessage, style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            "В панели Cloudflare заранее настройте Public Hostname и Service на http://localhost:ПОРТ проекта. Токен даёт право подключать туннель — не передавайте его другим.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
-                }
-                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Собственный Relay Gateway", style = MaterialTheme.typography.titleMedium)
-                        Text(if (relaySaved) "Настройки Relay сохранены в защищённом хранилище." else "Подключите телефон к собственному публичному Gateway. Сайты продолжают выполняться на телефоне.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(value = relayUrl, onValueChange = { relayUrl = it }, label = { Text("Gateway URL (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(value = relaySiteId, onValueChange = { relaySiteId = it }, label = { Text("Site ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(value = relayToken, onValueChange = { relayToken = it }, label = { Text("Relay Agent Token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(value = relayPort, onValueChange = { relayPort = it.filter(Char::isDigit).take(5) }, label = { Text("Локальный порт сайта") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = {
-                                    runCatching {
-                                        onSaveRelayConfig(relayUrl, relaySiteId, relayToken, relayPort.toInt())
-                                        relayToken = ""
-                                        relaySaved = true
-                                        relayMessage = "Настройки Relay сохранены."
-                                    }.onFailure { relayMessage = it.message ?: "Ошибка сохранения настроек." }
-                                }, enabled = relayUrl.isNotBlank() && relaySiteId.isNotBlank() && relayToken.isNotBlank() && (relayPort.toIntOrNull() ?: 0) in 1..65535, modifier = Modifier.weight(1f)) {
-                                    Text("Сохранить", maxLines = 1)
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Собственный Relay Gateway", style = MaterialTheme.typography.titleMedium)
+                                Text(if (relaySaved) "Настройки Relay сохранены в защищённом хранилище." else "Подключите телефон к собственному публичному Gateway. Сайты продолжают выполняться на телефоне.", style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(value = relayUrl, onValueChange = { relayUrl = it }, label = { Text("Gateway URL (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(value = relaySiteId, onValueChange = { relaySiteId = it }, label = { Text("Site ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(value = relayToken, onValueChange = { relayToken = it }, label = { Text("Relay Agent Token") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3)
+                                OutlinedTextField(value = relayPort, onValueChange = { relayPort = it.filter(Char::isDigit).take(5) }, label = { Text("Локальный порт сайта") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            onSaveRelayConfig(relayUrl, relaySiteId, relayToken, relayPort.toInt())
+                                            relayToken = ""; relaySaved = true; relayMessage = "Настройки Relay сохранены."
+                                        }.onFailure { relayMessage = it.message ?: "Ошибка сохранения настроек." }
+                                    }, enabled = relayUrl.isNotBlank() && relaySiteId.isNotBlank() && relayToken.isNotBlank() && (relayPort.toIntOrNull() ?: 0) in 1..65535, modifier = Modifier.weight(1f)) { Text("Сохранить") }
+                                    Button(onClick = onStartRelay, enabled = relaySaved, modifier = Modifier.weight(1f)) { Text("Подключить") }
                                 }
-                                Button(onClick = onStartRelay, enabled = relaySaved, modifier = Modifier.weight(1f)) {
-                                    Text("Подключить", maxLines = 1)
-                                }
-                            }
-                            OutlinedButton(onClick = onStopRelay, modifier = Modifier.fillMaxWidth()) {
-                                Text("Отключить")
+                                OutlinedButton(onClick = onStopRelay, modifier = Modifier.fillMaxWidth()) { Text("Отключить") }
+                                if (relayMessage.isNotBlank()) Text(relayMessage, style = MaterialTheme.typography.bodySmall)
+                                Text("Gateway должен быть доступен по HTTPS/WSS, а сайт на телефоне — уже запущен на указанном порту. Токен не публикуйте.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        if (relayMessage.isNotBlank()) Text(relayMessage, style = MaterialTheme.typography.bodySmall)
-                        Text("Gateway должен быть доступен по HTTPS/WSS, а сайт на телефоне — уже запущен на указанном порту. Токен не публикуйте.", style = MaterialTheme.typography.bodySmall)
                     }
-                }
-                MetricCard("CPU приложения", stats.cpuPercent / 100f, stats.cpuPercent.asPercent())
-                MetricCard("Использование RAM устройства", stats.ramPercent / 100f, "${stats.usedRamMb} / ${stats.totalRamMb} MB")
-                OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("Исключение из энергосбережения")
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Мои серверы · ${projects.size}", style = MaterialTheme.typography.titleLarge)
-                if (projects.isEmpty()) {
-                    Text("Проектов пока нет. Добавьте GitHub-репозиторий.", Modifier.padding(vertical = 16.dp))
-                }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { MetricCard("CPU приложения", stats.cpuPercent / 100f, stats.cpuPercent.asPercent()) }
+                    item { MetricCard("Использование RAM устройства", stats.ramPercent / 100f, "${stats.usedRamMb} / ${stats.totalRamMb} MB") }
+                    item {
+                        OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth()) { Text("Исключение из энергосбережения") }
+                        Text("Мои серверы · ${projects.size}", style = MaterialTheme.typography.titleLarge)
+                        if (projects.isEmpty()) Text("Проектов пока нет. Добавьте GitHub-репозиторий.", Modifier.padding(vertical = 16.dp))
+                    }
                     items(projects, key = { it.id }) { project ->
                         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                            Column(Modifier.padding(14.dp)) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(project.name, style = MaterialTheme.typography.titleMedium)
                                 Text(project.category, style = MaterialTheme.typography.bodySmall)
                                 Text(project.repositoryUrl, style = MaterialTheme.typography.bodySmall)
@@ -499,19 +473,17 @@ private fun HostApp(
                                     val address = LocalNetworkAddress.ipv4(context)
                                     Text(if (address != null) "В сети: http://$address:${project.port}" else "В сети: IP недоступен")
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Button(onClick = {
-                                        if (project.status == "RUNNING" || project.status == "STARTING") onStop(project.id) else onStart(project)
-                                    }) { Text(if (project.status == "RUNNING") "Стоп" else "Старт") }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = { if (project.status == "RUNNING" || project.status == "STARTING") onStop(project.id) else onStart(project) }, modifier = Modifier.weight(1f)) { Text(if (project.status == "RUNNING") "Стоп" else "Старт") }
                                     OutlinedButton(onClick = {
                                         selectedLogs = project
                                         val logFile = java.io.File(context.filesDir, "logs/project_${project.id}.log")
                                         selectedLogText = if (logFile.isFile) logFile.readText().takeLast(12000) else "Логов пока нет."
-                                    }) { Text("Логи") }
-                                    if (project.status == "RUNNING") {
-                                        OutlinedButton(onClick = { onOpenProject(project) }) { Text("Открыть в сети") }
-                                    }
-                                    OutlinedButton(onClick = { onDelete(project.id) }) { Text("Удалить") }
+                                    }, modifier = Modifier.weight(1f)) { Text("Логи") }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (project.status == "RUNNING") OutlinedButton(onClick = { onOpenProject(project) }, modifier = Modifier.weight(1f)) { Text("Открыть в сети") }
+                                    OutlinedButton(onClick = { onDelete(project.id) }, modifier = Modifier.weight(1f)) { Text("Удалить") }
                                 }
                             }
                         }
