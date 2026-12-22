@@ -419,16 +419,23 @@ private fun HostApp(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; tunnelMessage = "Токен сохранён защищённо." }
-                                        .onFailure { tunnelMessage = it.message ?: "Ошибка сохранения токена." }
-                                },
-                                enabled = tunnelToken.isNotBlank()
-                            ) { Text("Сохранить токен") }
-                            Button(onClick = onStartTunnel, enabled = tunnelTokenSaved) { Text("Запустить") }
-                            OutlinedButton(onClick = onStopTunnel) { Text("Остановить") }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; tunnelMessage = "Токен сохранён защищённо." }
+                                            .onFailure { tunnelMessage = it.message ?: "Ошибка сохранения токена." }
+                                    },
+                                    enabled = tunnelToken.isNotBlank(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Сохранить токен", maxLines = 1) }
+                                Button(onClick = onStartTunnel, enabled = tunnelTokenSaved, modifier = Modifier.weight(1f)) {
+                                    Text("Запустить", maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(onClick = onStopTunnel, modifier = Modifier.fillMaxWidth()) {
+                                Text("Остановить")
+                            }
                         }
                         if (tunnelMessage.isNotBlank()) Text(tunnelMessage, style = MaterialTheme.typography.bodySmall)
                         Text(
@@ -445,17 +452,25 @@ private fun HostApp(
                         OutlinedTextField(value = relaySiteId, onValueChange = { relaySiteId = it }, label = { Text("Site ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         OutlinedTextField(value = relayToken, onValueChange = { relayToken = it }, label = { Text("Relay Agent Token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         OutlinedTextField(value = relayPort, onValueChange = { relayPort = it.filter(Char::isDigit).take(5) }, label = { Text("Локальный порт сайта") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                runCatching {
-                                    onSaveRelayConfig(relayUrl, relaySiteId, relayToken, relayPort.toInt())
-                                    relayToken = ""
-                                    relaySaved = true
-                                    relayMessage = "Настройки Relay сохранены."
-                                }.onFailure { relayMessage = it.message ?: "Ошибка сохранения настроек." }
-                            }, enabled = relayUrl.isNotBlank() && relaySiteId.isNotBlank() && relayToken.isNotBlank() && (relayPort.toIntOrNull() ?: 0) in 1..65535) { Text("Сохранить") }
-                            Button(onClick = onStartRelay, enabled = relaySaved) { Text("Подключить") }
-                            OutlinedButton(onClick = onStopRelay) { Text("Отключить") }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    runCatching {
+                                        onSaveRelayConfig(relayUrl, relaySiteId, relayToken, relayPort.toInt())
+                                        relayToken = ""
+                                        relaySaved = true
+                                        relayMessage = "Настройки Relay сохранены."
+                                    }.onFailure { relayMessage = it.message ?: "Ошибка сохранения настроек." }
+                                }, enabled = relayUrl.isNotBlank() && relaySiteId.isNotBlank() && relayToken.isNotBlank() && (relayPort.toIntOrNull() ?: 0) in 1..65535, modifier = Modifier.weight(1f)) {
+                                    Text("Сохранить", maxLines = 1)
+                                }
+                                Button(onClick = onStartRelay, enabled = relaySaved, modifier = Modifier.weight(1f)) {
+                                    Text("Подключить", maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(onClick = onStopRelay, modifier = Modifier.fillMaxWidth()) {
+                                Text("Отключить")
+                            }
                         }
                         if (relayMessage.isNotBlank()) Text(relayMessage, style = MaterialTheme.typography.bodySmall)
                         Text("Gateway должен быть доступен по HTTPS/WSS, а сайт на телефоне — уже запущен на указанном порту. Токен не публикуйте.", style = MaterialTheme.typography.bodySmall)
