@@ -419,7 +419,11 @@ private fun HostApp(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(
                                 onClick = {
                                     runCatching { onSaveTunnelToken(tunnelToken); tunnelToken = ""; tunnelMessage = "Токен сохранён защищённо." }
@@ -445,7 +449,11 @@ private fun HostApp(
                         OutlinedTextField(value = relaySiteId, onValueChange = { relaySiteId = it }, label = { Text("Site ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         OutlinedTextField(value = relayToken, onValueChange = { relayToken = it }, label = { Text("Relay Agent Token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         OutlinedTextField(value = relayPort, onValueChange = { relayPort = it.filter(Char::isDigit).take(5) }, label = { Text("Локальный порт сайта") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(onClick = {
                                 runCatching {
                                     onSaveRelayConfig(relayUrl, relaySiteId, relayToken, relayPort.toInt())
