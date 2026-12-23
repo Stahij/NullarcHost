@@ -17,13 +17,15 @@ class AlpineRuntimeInstaller(context: Context) {
  // Android may mount app-private files without executable permission.
  // Ship PRoot as an extracted JNI library in nativeLibraryDir instead.
  val proot=File(context.applicationInfo.nativeLibraryDir,"libproot.so")
- fun installed()=proot.canExecute() && File(rootfs,"bin/sh").isFile && File(rootfs,"etc/alpine-release").isFile
+ val prootLoader=File(context.applicationInfo.nativeLibraryDir,"libproot-loader.so")
+ fun installed()=proot.canExecute() && prootLoader.canExecute() && File(rootfs,"bin/sh").isFile && File(rootfs,"etc/alpine-release").isFile
 
  suspend fun install(progress:(String)->Unit={})=withContext(Dispatchers.IO) {
   require(Build.SUPPORTED_ABIS.contains("arm64-v8a")) { "Поддерживается только ARM64 (arm64-v8a)." }
   dir.mkdirs()
   progress("Проверка встроенного PRoot ARM64")
   require(proot.isFile && proot.canExecute()) { "Встроенный PRoot отсутствует или не исполняемый. Переустановите APK NullarcHost." }
+  require(prootLoader.isFile && prootLoader.canExecute()) { "PROOT_LOADER отсутствует. Установите актуальную сборку NullarcHost." }
   val header=ByteArray(20).also { b -> proot.inputStream().use { it.read(b) } }
   require(header.size==20 && header[0]==0x7f.toByte() && header[1]==69.toByte() && header[2]==76.toByte() && header[3]==70.toByte() && header[18]==183.toByte()) { "Некорректный ELF ARM64 PRoot в APK." }
   val base="https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64"
@@ -135,6 +137,8 @@ class AlpineRuntimeInstaller(context: Context) {
 
  private fun runCommand(command:List<String>,timeout:Long,hostTmp:File) {
   val process=ProcessBuilder(command).apply {
+   environment()["PROOT_LOADER"]=prootLoader.absolutePath
+   environment()["PROOT_NO_SECCOMP"]="1"
    environment()["PROOT_TMP_DIR"]=hostTmp.absolutePath
    environment()["TMPDIR"]="/tmp"
    environment()["TMP"]= "/tmp"

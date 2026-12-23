@@ -43,8 +43,12 @@ class ContainerRunner(private val context:Context) {
   val logs=File(context.filesDir,"logs").apply { mkdirs() }
   File(logs,"project_$id.log").writeText("[NullarcHost] launch\n")
   return ProcessBuilder(command).directory(context.filesDir).redirectErrorStream(true).apply {
+   environment()["PROOT_LOADER"]=runtime.prootLoader.absolutePath
+   environment()["PROOT_NO_SECCOMP"]="1"
    environment()["PROOT_TMP_DIR"]=tmp.absolutePath
-   environment()["TMPDIR"]=tmp.absolutePath
+   environment()["TMPDIR"]="/tmp"
+   environment()["TMP"]="/tmp"
+   environment()["TEMP"]="/tmp"
   }.start()
  }
  fun log(id:Long)=File(context.filesDir,"logs/project_$id.log")
