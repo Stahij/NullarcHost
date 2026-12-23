@@ -4,14 +4,39 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
 android {
     namespace = "dev.nullarch.host"
     compileSdk = 35
-    defaultConfig { applicationId = "dev.nullarch.host"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "0.3.0" }
-    buildFeatures { compose = true }
-    packaging { jniLibs { useLegacyPackaging = true } }\n    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
+
+    defaultConfig {
+        applicationId = "dev.nullarch.host"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
