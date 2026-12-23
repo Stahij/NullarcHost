@@ -38,16 +38,19 @@ class AlpineRuntimeInstaller(context: Context) {
   val stage=File(dir,"rootfs-stage")
   stage.deleteRecursively()
   stage.mkdirs()
+  val pendingLinks=mutableListOf<Pair<File,String>>()
   BufferedInputStream(FileInputStream(archive)).use { fileInput ->
    GzipCompressorInputStream(fileInput).use { gzipInput ->
     TarArchiveInputStream(gzipInput).use { tar ->
      while(true) {
       val entry=tar.nextTarEntry ?: break
-      val out=File(stage,entry.name)
+      val relative=entry.name.removePrefix("./").trimStart('/')
+      if(relative.isBlank()) continue
+      val out=File(stage,relative)
       require(out.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "Небезопасный путь в архиве." }
       when {
        entry.isDirectory -> out.mkdirs()
-       entry.isSymbolicLink -> { out.parentFile?.mkdirs(); runCatching { java.nio.file.Files.createSymbolicLink(out.toPath(),File(entry.linkName).toPath()) } }
+       entry.isSymbolicLink -> { out.parentFile?.mkdirs(); pendingLinks.add(out to entry.linkName) }
        entry.isFile -> {
         out.parentFile?.mkdirs()
         FileOutputStream(out).use { tar.copyTo(it) }
@@ -60,7 +63,21 @@ class AlpineRuntimeInstaller(context: Context) {
     }
    }
   }
-  require(File(stage,"bin/sh").isFile && File(stage,"etc/alpine-release").isFile) { "Архив Alpine повреждён." }
+  pendingLinks.forEach { (link,targetName) ->
+   val target=File(link.parentFile,targetName).canonicalFile
+   require(target.toPath().startsWith(stage.canonicalFile.toPath())) { "Небезопасная символическая ссылка в Alpine." }
+   runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(),java.io.File(targetName).toPath()) }
+    .onFailure { if(target.isFile) target.copyTo(link,overwrite=true) else if(target.isDirectory) link.mkdirs() }
+  }
+  val shell=File(stage,"bin/sh")
+  val busybox=File(stage,"bin/busybox")
+  if(!shell.exists() && busybox.isFile) {
+   runCatching { java.nio.file.Files.createSymbolicLink(shell.toPath(),File("busybox").toPath()) }
+    .onFailure { busybox.copyTo(shell,overwrite=true); shell.setExecutable(true,false) }
+  }
+  require(busybox.isFile && shell.isFile && File(stage,"etc/alpine-release").isFile) {
+   "Rootfs Alpine неполный: bin/busybox=" + busybox.exists() + ", bin/sh=" + shell.exists() + ", etc/alpine-release=" + File(stage,"etc/alpine-release").exists()
+  }
   rootfs.deleteRecursively()
   check(stage.renameTo(rootfs)) { "Не удалось установить rootfs." }
   File(rootfs,"etc/resolv.conf").writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
