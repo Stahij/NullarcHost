@@ -14,7 +14,9 @@ import java.util.concurrent.TimeUnit
 class AlpineRuntimeInstaller(context: Context) {
  private val dir=File(context.filesDir,"runtime")
  val rootfs=File(dir,"rootfs")
- // Android may mount app-private files without executable permission.\n // Ship PRoot as an extracted JNI library in nativeLibraryDir instead.\n val proot=File(context.applicationInfo.nativeLibraryDir,"libproot.so")
+ // Android may mount app-private files without executable permission.
+ // Ship PRoot as an extracted JNI library in nativeLibraryDir instead.
+ val proot=File(context.applicationInfo.nativeLibraryDir,"libproot.so")
  fun installed()=proot.canExecute() && File(rootfs,"bin/sh").isFile && File(rootfs,"etc/alpine-release").isFile
 
  suspend fun install(progress:(String)->Unit={})=withContext(Dispatchers.IO) {
