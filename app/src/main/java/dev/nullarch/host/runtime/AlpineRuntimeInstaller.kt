@@ -129,9 +129,22 @@ class AlpineRuntimeInstaller(context: Context) {
    "python" -> listOf("ca-certificates","curl","git","bash","python3","py3-pip")
    else -> listOf("ca-certificates","curl","git","bash")
   }
-  val prefix=listOf(proot.absolutePath,"-0","-r",rootfs.absolutePath,"-b","/dev","-b","/proc","-b","/sys","-b","${hostTmp.absolutePath}:/tmp")
-  runCommand(prefix+listOf("/bin/sh","-c","/sbin/apk update"),180,hostTmp)
-  runCommand(prefix+listOf("/bin/sh","-c","/sbin/apk add --no-cache "+packages.joinToString(" ") { shellQuote(it) }),300,hostTmp)
+  // APK's TLS verification can fail inside Android PRoot on devices whose
+  // app sandbox cannot expose the platform CA store to musl. Use Alpine's
+  // official HTTP mirror for the bootstrap package transaction; package
+  // signatures are still verified by apk against the keys shipped in rootfs.
+  val repositories=File(rootfs,"etc/apk/repositories")
+  repositories.parentFile?.mkdirs()
+  repositories.writeText(
+   "http://dl-cdn.alpinelinux.org/alpine/v3.25/main\n" +
+   "http://dl-cdn.alpinelinux.org/alpine/v3.25/community\n"
+  )
+  val cache=File(hostTmp,"apk-cache").apply { mkdirs(); setReadable(true,false); setWritable(true,false); setExecutable(true,false) }
+  val apkDirs=listOf(File(rootfs,"var/cache/apk"),File(rootfs,"lib/apk/db"),File(rootfs,"etc/apk"))
+  apkDirs.forEach { it.mkdirs(); it.setReadable(true,false); it.setWritable(true,false); it.setExecutable(true,false) }
+  val prefix=listOf(proot.absolutePath,"-0","-r",rootfs.absolutePath,"-b","/dev","-b","/proc","-b","/sys","-b","/sys","-b","${hostTmp.absolutePath}:/tmp")
+  runCommand(prefix+listOf("/bin/sh","-c","/sbin/apk --cache-dir /tmp/apk-cache update"),180,hostTmp)
+  runCommand(prefix+listOf("/bin/sh","-c","/sbin/apk --cache-dir /tmp/apk-cache add --no-cache "+packages.joinToString(" ") { shellQuote(it) }),300,hostTmp)
   marker.writeText(packages.joinToString("\n"))
  }
 
