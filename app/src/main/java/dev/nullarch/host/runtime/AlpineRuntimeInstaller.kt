@@ -77,9 +77,15 @@ class AlpineRuntimeInstaller(context: Context) {
   }
   val shell=File(stage,"bin/sh")
   val busybox=File(stage,"bin/busybox")
-  if(!shell.exists() && busybox.isFile) {
-   runCatching { java.nio.file.Files.createSymbolicLink(shell.toPath(),File("busybox").toPath()) }
-    .onFailure { throw IOException("Android не разрешил создать /bin/sh: " + (it.message ?: it.javaClass.simpleName),it) }
+  val shellEntryExists=java.nio.file.Files.exists(shell.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)
+  if(!shellEntryExists && busybox.isFile) {
+   try {
+    java.nio.file.Files.createSymbolicLink(shell.toPath(),File("busybox").toPath())
+   } catch (e: java.nio.file.FileAlreadyExistsException) {
+    // A dangling archive symlink is still an existing directory entry; do not overwrite it.
+   } catch (e: Exception) {
+    throw IOException("Не удалось подготовить /bin/sh: " + (e.message ?: e.javaClass.simpleName),e)
+   }
   }
   require(busybox.isFile && shell.isFile && File(stage,"etc/alpine-release").isFile) {
    "Rootfs Alpine неполный: bin/busybox=" + busybox.exists() + ", bin/sh=" + shell.exists() + ", etc/alpine-release=" + File(stage,"etc/alpine-release").exists()
