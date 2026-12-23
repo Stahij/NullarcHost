@@ -254,8 +254,16 @@ private fun HostApp(
     Scaffold(topBar = { TopAppBar(title = { Text("NullarcHost") }) }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { tab = "servers" }, modifier = Modifier.weight(1f)) { Text("Мои серверы") }
-                OutlinedButton(onClick = { tab = "deploy" }, modifier = Modifier.weight(1f)) { Text("Деплой") }
+                if (tab == "servers") {
+                    Button(onClick = { tab = "servers" }, modifier = Modifier.weight(1f)) { Text("Мои серверы") }
+                } else {
+                    OutlinedButton(onClick = { tab = "servers" }, modifier = Modifier.weight(1f)) { Text("Мои серверы") }
+                }
+                if (tab == "deploy") {
+                    Button(onClick = { tab = "deploy" }, modifier = Modifier.weight(1f)) { Text("Деплой") }
+                } else {
+                    OutlinedButton(onClick = { tab = "deploy" }, modifier = Modifier.weight(1f)) { Text("Деплой") }
+                }
             }
             Spacer(Modifier.height(10.dp))
 
