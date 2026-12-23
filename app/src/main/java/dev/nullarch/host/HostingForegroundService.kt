@@ -18,6 +18,7 @@ class HostingForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        File(filesDir, "logs").mkdirs()
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Локальный хостинг", NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTIFICATION, notification("Ожидание команд"))
@@ -101,7 +102,9 @@ class HostingForegroundService : Service() {
                 val process = CloudflareTunnelManager.start(this@HostingForegroundService)
                 acquireLock()
                 updateNotification("Cloudflare Tunnel подключается")
-                FileOutputStream(File(filesDir, "logs/cloudflare-tunnel.log"), true).bufferedWriter().use { writer ->
+                val tunnelLog = File(filesDir, "logs/cloudflare-tunnel.log")
+                tunnelLog.parentFile?.mkdirs()
+                FileOutputStream(tunnelLog, true).bufferedWriter().use { writer ->
                     process.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { line -> writer.appendLine(line); writer.flush() }
                     }
@@ -110,9 +113,7 @@ class HostingForegroundService : Service() {
                 CloudflareTunnelManager.finish(process)
                 updateNotification("Cloudflare Tunnel завершён · код $exit")
             } catch (error: Exception) {
-                FileOutputStream(File(filesDir, "logs/cloudflare-tunnel.log"), true).bufferedWriter().use {
-                    it.appendLine("[NullarcHost] ERROR: ${error.message}")
-                }
+                appendLog("cloudflare-tunnel.log", "[NullarcHost] ERROR: ${error.javaClass.simpleName}: ${error.message}")
                 updateNotification("Ошибка Cloudflare Tunnel")
             } finally {
                 if (ContainerRunner.activeCount() == 0 && !CloudflareTunnelManager.isRunning() && !RelayAgentManager.isRunning()) releaseLock()
@@ -131,16 +132,12 @@ class HostingForegroundService : Service() {
     private fun startRelay() {
         try {
             RelayAgentManager.start(this@HostingForegroundService) { message ->
-                FileOutputStream(File(filesDir, "logs/relay-agent.log"), true).bufferedWriter().use {
-                    it.appendLine("[NullarcHost] $message")
-                }
+                appendLog("relay-agent.log", "[NullarcHost] $message")
             }
             acquireLock()
             updateNotification("Relay Gateway подключается")
         } catch (error: Exception) {
-            FileOutputStream(File(filesDir, "logs/relay-agent.log"), true).bufferedWriter().use {
-                it.appendLine("[NullarcHost] ERROR: ${error.message}")
-            }
+            appendLog("relay-agent.log", "[NullarcHost] ERROR: ${error.javaClass.simpleName}: ${error.message}")
             updateNotification("Ошибка запуска Relay Gateway")
         }
     }
@@ -149,6 +146,14 @@ class HostingForegroundService : Service() {
         RelayAgentManager.stop()
         updateNotification("Relay Gateway остановлен")
         if (ContainerRunner.activeCount() == 0 && !CloudflareTunnelManager.isRunning()) releaseLock()
+    }
+
+    private fun appendLog(name: String, message: String) {
+        runCatching {
+            val logFile = File(filesDir, "logs/$name")
+            logFile.parentFile?.mkdirs()
+            FileOutputStream(logFile, true).bufferedWriter().use { it.appendLine(message) }
+        }
     }
 
     private fun acquireLock() {
