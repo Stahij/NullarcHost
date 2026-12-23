@@ -55,7 +55,12 @@ class AlpineRuntimeInstaller(context: Context) {
         out.setWritable(true,true)
         out.setExecutable(true,true)
        }
-       entry.isSymbolicLink -> { out.parentFile?.mkdirs(); pendingLinks.add(out to entry.linkName) }
+       entry.isSymbolicLink -> {
+        out.parentFile?.mkdirs()
+        // Android may retain a dangling /bin/sh symlink that cannot be followed.
+        // Recreate /bin/sh as a real BusyBox copy after all archive links are processed.
+        if (relative != "bin/sh") pendingLinks.add(out to entry.linkName)
+       }
        entry.isFile -> {
         out.parentFile?.mkdirs()
         FileOutputStream(out).use { tar.copyTo(it) }
@@ -77,15 +82,18 @@ class AlpineRuntimeInstaller(context: Context) {
   }
   val shell=File(stage,"bin/sh")
   val busybox=File(stage,"bin/busybox")
-  val shellEntryExists=java.nio.file.Files.exists(shell.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)
-  if(!shellEntryExists && busybox.isFile) {
-   try {
-    java.nio.file.Files.createSymbolicLink(shell.toPath(),File("busybox").toPath())
-   } catch (e: java.nio.file.FileAlreadyExistsException) {
-    // A dangling archive symlink is still an existing directory entry; do not overwrite it.
-   } catch (e: Exception) {
-    throw IOException("Не удалось подготовить /bin/sh: " + (e.message ?: e.javaClass.simpleName),e)
-   }
+  require(busybox.isFile) { "В Alpine rootfs отсутствует исполняемый bin/busybox." }
+  // Avoid Android symlink handling for the shell entry: install a real BusyBox copy.
+  // BusyBox selects the shell applet from argv[0], so the /bin/sh filename is sufficient.
+  try {
+   java.nio.file.Files.deleteIfExists(shell.toPath())
+   shell.parentFile?.setWritable(true,true)
+   busybox.copyTo(shell,overwrite=true)
+   shell.setReadable(true,true)
+   shell.setWritable(true,true)
+   shell.setExecutable(true,true)
+  } catch (e: Exception) {
+   throw IOException("Не удалось подготовить исполняемый /bin/sh из BusyBox: " + (e.message ?: e.javaClass.simpleName),e)
   }
   require(busybox.isFile && shell.isFile && File(stage,"etc/alpine-release").isFile) {
    "Rootfs Alpine неполный: bin/busybox=" + busybox.exists() + ", bin/sh=" + shell.exists() + ", etc/alpine-release=" + File(stage,"etc/alpine-release").exists()
