@@ -35,9 +35,10 @@ class ContainerRunner(private val context:Context) {
    append("echo '[NullarcHost] start'\n").append(start).append("\n")
   })
   script.setReadable(true,true)
-  val tmp=File(context.filesDir,"runtime/tmp").apply { mkdirs() }
+  val tmp=File(context.filesDir,"runtime/tmp").apply { mkdirs(); setReadable(true,false); setWritable(true,false); setExecutable(true,false) }
+  val guestTmp=File(runtime.rootfs,"tmp").apply { mkdirs(); setReadable(true,false); setWritable(true,false); setExecutable(true,false) }
   val command=listOf(runtime.proot.absolutePath,"-0","-r",runtime.rootfs.absolutePath,
-   "-b","/dev","-b","/proc","-b","/sys","-b","${context.filesDir.absolutePath}:/host",
+   "-b","/dev","-b","/proc","-b","/sys","-b","${tmp.absolutePath}:/tmp","-b","${context.filesDir.absolutePath}:/host",
    "-w",guest,"/bin/sh","$guest/.nullarchhost-run.sh")
   val logs=File(context.filesDir,"logs").apply { mkdirs() }
   File(logs,"project_$id.log").writeText("[NullarcHost] launch\n")

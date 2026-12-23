@@ -116,20 +116,30 @@ class AlpineRuntimeInstaller(context: Context) {
   }
   val marker=File(dir,"packages-$key.ok")
   if(marker.isFile) return@withContext
+  val hostTmp=File(dir,"tmp").apply { mkdirs(); setReadable(true,false); setWritable(true,false); setExecutable(true,false) }
+  require(hostTmp.isDirectory && hostTmp.canWrite()) { "Не удалось подготовить временный каталог PRoot." }
+  val guestTmp=File(rootfs,"tmp")
+  if(!guestTmp.exists()) guestTmp.mkdirs()
+  guestTmp.setReadable(true,false); guestTmp.setWritable(true,false); guestTmp.setExecutable(true,false)
   progress("Установка системных пакетов: $key")
   val packages=when(key) {
    "node" -> listOf("ca-certificates","curl","git","bash","nodejs","npm")
    "python" -> listOf("ca-certificates","curl","git","bash","python3","py3-pip")
    else -> listOf("ca-certificates","curl","git","bash")
   }
-  val prefix=listOf(proot.absolutePath,"-0","-r",rootfs.absolutePath,"-b","/dev","-b","/proc","-b","/sys")
-  runCommand(prefix+listOf("/sbin/apk","update"),180)
-  runCommand(prefix+listOf("/sbin/apk","add","--no-cache")+packages,300)
+  val prefix=listOf(proot.absolutePath,"-0","-r",rootfs.absolutePath,"-b","/dev","-b","/proc","-b","/sys","-b","${hostTmp.absolutePath}:/tmp")
+  runCommand(prefix+listOf("/bin/sh","-c","/sbin/apk update"),180,hostTmp)
+  runCommand(prefix+listOf("/bin/sh","-c","/sbin/apk add --no-cache "+packages.joinToString(" ") { shellQuote(it) }),300,hostTmp)
   marker.writeText(packages.joinToString("\n"))
  }
 
- private fun runCommand(command:List<String>,timeout:Long) {
-  val process=ProcessBuilder(command).redirectErrorStream(true).start()
+ private fun runCommand(command:List<String>,timeout:Long,hostTmp:File) {
+  val process=ProcessBuilder(command).apply {
+   environment()["PROOT_TMP_DIR"]=hostTmp.absolutePath
+   environment()["TMPDIR"]="/tmp"
+   environment()["TMP"]= "/tmp"
+   environment()["TEMP"]="/tmp"
+  }.redirectErrorStream(true).start()
   val output=ByteArrayOutputStream()
   val reader=Thread {
    process.inputStream.use { input ->
@@ -146,6 +156,8 @@ class AlpineRuntimeInstaller(context: Context) {
   reader.join(2000)
   check(process.exitValue()==0) { "Ошибка apk: " + output.toString("UTF-8").takeLast(3000) }
  }
+
+ private fun shellQuote(value:String) = "'"+value.replace("'","'\\\\''")+"'"
 
  private fun download(url:String,target:File,limit:Long) {
   target.parentFile?.mkdirs()
