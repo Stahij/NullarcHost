@@ -41,6 +41,8 @@ class HostingForegroundService : Service() {
         val id = i.getLongExtra(EXTRA_ID, -1)
         if (id <= 0) return
         scope.launch {
+            val projectLog = File(filesDir, "logs/project_$id.log")
+            projectLog.parentFile?.mkdirs()
             try {
                 dao.updateStatus(id, "STARTING")
                 val runner = ContainerRunner(this@HostingForegroundService)
@@ -64,8 +66,12 @@ class HostingForegroundService : Service() {
             } catch (e: Exception) {
                 ContainerRunner.remove(id)
                 dao.updateStatus(id, "ERROR")
-                FileOutputStream(File(filesDir, "logs/project_$id.log"), true).bufferedWriter().use {
-                    it.appendLine("[NullarcHost] ERROR: ${e.message}")
+                runCatching {
+                    projectLog.parentFile?.mkdirs()
+                    FileOutputStream(projectLog, true).bufferedWriter().use { writer ->
+                        writer.appendLine("[NullarcHost] ERROR: ${e.javaClass.simpleName}: ${e.message}")
+                        e.cause?.let { writer.appendLine("[NullarcHost] CAUSE: ${it.javaClass.simpleName}: ${it.message}") }
+                    }
                 }
                 updateNotification("Ошибка запуска проекта $id")
             } finally {
