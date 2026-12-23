@@ -4,6 +4,7 @@ import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import java.io.*
 import java.net.HttpURLConnection
 import java.net.URL
@@ -37,20 +38,24 @@ class AlpineRuntimeInstaller(context: Context) {
   val stage=File(dir,"rootfs-stage")
   stage.deleteRecursively()
   stage.mkdirs()
-  TarArchiveInputStream(BufferedInputStream(FileInputStream(archive))).use { tar ->
-   while(true) {
-    val entry=tar.nextTarEntry ?: break
-    val out=File(stage,entry.name)
-    require(out.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "Небезопасный путь в архиве." }
-    when {
-     entry.isDirectory -> out.mkdirs()
-     entry.isSymbolicLink -> { out.parentFile?.mkdirs(); runCatching { java.nio.file.Files.createSymbolicLink(out.toPath(),File(entry.linkName).toPath()) } }
-     entry.isFile -> {
-      out.parentFile?.mkdirs()
-      FileOutputStream(out).use { tar.copyTo(it) }
-      out.setReadable((entry.mode and 292)!=0,false)
-      out.setWritable((entry.mode and 146)!=0,false)
-      out.setExecutable((entry.mode and 73)!=0,false)
+  BufferedInputStream(FileInputStream(archive)).use { fileInput ->
+   GzipCompressorInputStream(fileInput).use { gzipInput ->
+    TarArchiveInputStream(gzipInput).use { tar ->
+     while(true) {
+      val entry=tar.nextTarEntry ?: break
+      val out=File(stage,entry.name)
+      require(out.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "Небезопасный путь в архиве." }
+      when {
+       entry.isDirectory -> out.mkdirs()
+       entry.isSymbolicLink -> { out.parentFile?.mkdirs(); runCatching { java.nio.file.Files.createSymbolicLink(out.toPath(),File(entry.linkName).toPath()) } }
+       entry.isFile -> {
+        out.parentFile?.mkdirs()
+        FileOutputStream(out).use { tar.copyTo(it) }
+        out.setReadable((entry.mode and 292)!=0,false)
+        out.setWritable((entry.mode and 146)!=0,false)
+        out.setExecutable((entry.mode and 73)!=0,false)
+       }
+      }
      }
     }
    }
