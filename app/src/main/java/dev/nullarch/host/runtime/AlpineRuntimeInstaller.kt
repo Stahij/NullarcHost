@@ -22,11 +22,10 @@ class AlpineRuntimeInstaller(context: Context) {
  suspend fun install(progress:(String)->Unit={})=withContext(Dispatchers.IO) {
   require(Build.SUPPORTED_ABIS.contains("arm64-v8a")) { "Поддерживается только ARM64 (arm64-v8a)." }
   dir.mkdirs()
-  progress("Загрузка PRoot ARM64")
-  download("https://skirsten.github.io/proot-portable-android-binaries/aarch64/proot",proot,20L*1024*1024)
+  progress("Проверка встроенного PRoot ARM64")
+  require(proot.isFile && proot.canExecute()) { "Встроенный PRoot отсутствует или не исполняемый. Переустановите APK NullarcHost." }
   val header=ByteArray(20).also { b -> proot.inputStream().use { it.read(b) } }
-  require(header.size==20 && header[0]==0x7f.toByte() && header[1]==69.toByte() && header[2]==76.toByte() && header[3]==70.toByte() && header[18]==183.toByte()) { "Некорректный ELF ARM64 PRoot." }
-  proot.setExecutable(true,true)
+  require(header.size==20 && header[0]==0x7f.toByte() && header[1]==69.toByte() && header[2]==76.toByte() && header[3]==70.toByte() && header[18]==183.toByte()) { "Некорректный ELF ARM64 PRoot в APK." }
   val base="https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64"
   val archive=File(dir,"alpine.tar.gz")
   val checksum=File(dir,"alpine.sha256")
