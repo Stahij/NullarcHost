@@ -49,14 +49,20 @@ class AlpineRuntimeInstaller(context: Context) {
       val out=File(stage,relative)
       require(out.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "Небезопасный путь в архиве." }
       when {
-       entry.isDirectory -> out.mkdirs()
+       entry.isDirectory -> {
+        out.mkdirs()
+        out.setReadable(true,true)
+        out.setWritable(true,true)
+        out.setExecutable(true,true)
+       }
        entry.isSymbolicLink -> { out.parentFile?.mkdirs(); pendingLinks.add(out to entry.linkName) }
        entry.isFile -> {
         out.parentFile?.mkdirs()
         FileOutputStream(out).use { tar.copyTo(it) }
-        out.setReadable((entry.mode and 292)!=0,false)
-        out.setWritable((entry.mode and 146)!=0,false)
-        out.setExecutable((entry.mode and 73)!=0,false)
+        // Android must retain write access while links and rootfs files are prepared.
+        out.setReadable((entry.mode and 292)!=0,true)
+        out.setWritable(true,true)
+        out.setExecutable((entry.mode and 73)!=0,true)
        }
       }
      }
@@ -66,14 +72,14 @@ class AlpineRuntimeInstaller(context: Context) {
   pendingLinks.forEach { (link,targetName) ->
    val target=File(link.parentFile,targetName).canonicalFile
    require(target.toPath().startsWith(stage.canonicalFile.toPath())) { "Небезопасная символическая ссылка в Alpine." }
-   runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(),java.io.File(targetName).toPath()) }
-    .onFailure { if(target.isFile) target.copyTo(link,overwrite=true) else if(target.isDirectory) link.mkdirs() }
+   link.parentFile?.setWritable(true,true)
+   java.nio.file.Files.createSymbolicLink(link.toPath(),java.io.File(targetName).toPath())
   }
   val shell=File(stage,"bin/sh")
   val busybox=File(stage,"bin/busybox")
   if(!shell.exists() && busybox.isFile) {
    runCatching { java.nio.file.Files.createSymbolicLink(shell.toPath(),File("busybox").toPath()) }
-    .onFailure { busybox.copyTo(shell,overwrite=true); shell.setExecutable(true,false) }
+    .onFailure { throw IOException("Android не разрешил создать /bin/sh: " + (it.message ?: it.javaClass.simpleName),it) }
   }
   require(busybox.isFile && shell.isFile && File(stage,"etc/alpine-release").isFile) {
    "Rootfs Alpine неполный: bin/busybox=" + busybox.exists() + ", bin/sh=" + shell.exists() + ", etc/alpine-release=" + File(stage,"etc/alpine-release").exists()
